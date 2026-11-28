@@ -133,7 +133,7 @@ export default class Chrome {
         .tooltip(mediaOn ? "Turn the now-playing row off" : "Turn the now-playing row on")
         .hover(s => s.bg(t.hover).text_color(t.foreground))
         .on_click(() => run("layout.toggle", { id: "media" }))
-        .child(svg("mods/media/music.svg").size(14));
+        .child(svg("mods/media/audio-lines.svg").size(14));
       const gear = h_flex().id("settings").size(28).flex_none().flex().items_center().justify_center().gap(4).rounded(8)
         .text_color(t.muted)
         .hover(s => s.bg(t.hover).text_color(t.foreground)).cursor_pointer()

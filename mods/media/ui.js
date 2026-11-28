@@ -209,7 +209,7 @@ export function row({
     .text_color(t.accent)
     .when(Boolean(hint), (el) => el.tooltip(hint))
     .on_size_change((size, cx) => onHeader(size.width, cx))
-    .child(svg("mods/media/music.svg").size(14).flex_none().text_color(t.accent))
+    .child(svg("mods/media/audio-lines.svg").size(14).flex_none().text_color(t.accent))
     .child(titleClip)
     .child(div().flex_1().min_w(12).h(1).bg(`${t.accent}55`));
 
