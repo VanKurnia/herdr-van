@@ -1,21 +1,20 @@
 // The row itself: a cover, one header line, the skyline and the art. Nothing here reads a
 // file, runs a process or keeps state: it is handed the values and draws them.
 import { div, image, svg } from "gpui-kit";
-import { h_flex, v_flex } from "gpui-base";
+import { h_flex } from "gpui-base";
 
 const ART_OPACITY = 0.5; // the art's floor: with the voice breathing it, 0.5 gain rests near 0.75
 const HEAD_H = 24; // the sidebar's section titles are 11 px in a 24 px row
 const HEAD_GAP = 6; // air between that row and the poster, so the poster is not part of the title
-const PAD_X = 0; // the poster runs edge to edge: it no longer lines up with the lists' 8px gutter
+const PAD_X = 0; // the poster runs edge to edge
 // Every dissolve is baked into the cover's own alpha (see `fade_top` and `fade_bottom` in store.py):
-// the poster goes to nothing over whatever it stands on, so the wallpaper of the moment shows through
-// and no backdrop colour has to be guessed here. This build has no mask, and a band of clipped copies
-// is culled when its top leaves the clip, so the ramp has to arrive baked in the image.
+// this build has no mask, and a band of clipped copies is culled when its top leaves the clip, so the
+// ramp has to arrive in the image.
 const GRAPH_SHARE = 0.3; // the skyline's band: this much of the poster's height, at its foot
 const GRAPH_TOP = `${((1 - GRAPH_SHARE) * 100).toFixed(1)}%`; // where that band starts
 
 // The header's own width has to give the label's box: px(10) twice, the icon, two gaps and the rule's
-// 12 px floor. Measured from the header so a short title cannot leave a stale, too-narrow box behind.
+// 12 px floor.
 export const HEAD_PAD = 58;
 
 // The skyline's box: inside the poster's side gutter, at its foot. The row lays out from these
@@ -27,12 +26,9 @@ export const bandOf = (width, height) => ({
 
 // The bands are log-spaced over this range (levels.py), so a band's colour follows the frequency it
 // stands for and keeps its place if the band count changes.
-const LOW_HZ = 40;
-const HIGH_HZ = 16000;
-// Four registers of one hue, held as one continuous ramp rather than four flat zones: the theme's
-// accent taken down toward the backdrop at the bass and up toward white at the air. A zone that is
-// one colour leaves a visible step at its edge and makes neighbouring columns identical, which is
-// what reads as rigid; a ramp changes a little every column and stays the same colour scheme.
+// Four registers of one hue, held as one continuous ramp: the theme's accent taken down toward the
+// backdrop at the bass and up toward white at the air. A zone that is one colour leaves a visible step
+// at its edge and makes neighbouring columns identical.
 function bandColor(index, count, t) {
   const k = count <= 1 ? 0 : index / (count - 1);
   const deep = blend(t.accent, t.background, 0.28);
@@ -40,10 +36,9 @@ function bandColor(index, count, t) {
   return k < 0.5 ? blend(deep, t.accent, k / 0.5) : blend(t.accent, lift, (k - 0.5) / 0.5);
 }
 
-// A blend of two theme colours for the seams between the zones, in polar OKLCH: hue takes the short
-// way round the colour circle. Blending channels instead passes through grey — red→green lands on
-// tan at chroma 0.070 where the polar blend lands on amber at 0.149 — so the seams keep the colour
-// the zones are meant to have.
+// A blend of two theme colours, in polar OKLCH: hue takes the short way round the colour circle.
+// Blending channels instead passes through grey, so the seams lose the colour the zones are meant to
+// have.
 const toLinear = (c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
 const toSrgb = (c) =>
   Math.max(0, Math.min(1, c <= 0.0031308 ? 12.92 * c : 1.055 * c ** (1 / 2.4) - 0.055));
@@ -96,27 +91,16 @@ export function blend(from, to, k) {
     .join("")}`;
 }
 
-// 1:23, or 1:02:03 past the hour.
-export function clock(seconds) {
-  const at = Math.max(0, Math.round(seconds));
-  const hours = Math.floor(at / 3600);
-  const minutes = Math.floor((at % 3600) / 60);
-  const rest = String(at % 60).padStart(2, "0");
-  return hours ? `${hours}:${String(minutes).padStart(2, "0")}:${rest}` : `${minutes}:${rest}`;
-}
-
 // The band tones, as one function of position: a column takes the colour of the register it stands
-// for, off one continuous ramp, so the skyline changes a step at a time rather than at four flat zone
-// edges.
+// for, off one continuous ramp.
 export function palette(n, t) {
   const zones = Array.from({ length: n }, (_, i) => bandColor(i, n, t));
   return (u) => zones[Math.max(0, Math.min(n - 1, Math.round(u)))];
 }
 
-// `onWidth` is the size callback's body, so this file never touches the view's cx.
 // The cover's own geometry, in logical px: the square it is drawn at, and how much of its top the
 // poster's edge hides. A square wider than the poster starts above the clip, so the helper has to
-// bake the fade at that offset: baked at row 0 it lands where nothing is seen.
+// bake its fade at that offset.
 export function artShape(width, height) {
   const artW = bandOf(width, height).width;
   const artH = Math.max(0, height - HEAD_H - HEAD_GAP);
@@ -133,10 +117,10 @@ export function row({
   subtitle,
   hint,
   cover,
-  artGain = 0.5,
+  artGain,
   levels,
   hovered,
-  marquee = { travel: 0, period: 4000 },
+  marquee,
   width,
   height,
   sky,
@@ -145,7 +129,6 @@ export function row({
   onText,
   onHeader,
 }) {
-  const paint = globalThis.window;
   // The header carries the words the poster used to: the song while the pointer is away, the artist
   // under it. Same type as the sidebar's section titles, so the row reads as part of the list.
   const label = hovered && subtitle ? subtitle : title;
@@ -175,9 +158,6 @@ export function row({
     )
     // Fits: drawn in flow, nothing moves. Overflows: a copy travels left to its end and back, which is
     // the only motion the host animates for `left`.
-    // The clip is HEAD_H tall, so its text has to be centred inside it: left at the top of the clip it sat
-    // 3.5 px above the icon beside it (measured), where every section title in the sidebar is centred —
-    // and it also jumped down when a long title started travelling, since that copy is centred.
     .when(marquee.travel === 0, (el) => el.child(div().h(HEAD_H).flex().items_center().whitespace_nowrap().child(label)))
     .when(marquee.travel > 0, (el) =>
       el.child(
