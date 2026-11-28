@@ -20,8 +20,11 @@ measures almost no chroma, so the window stays grey, and the tint scales up with
 is averaged as a chroma vector, never as an angle — angles average to colours the picture never had,
 and an empty set of them averages to red.
 
-Hue slots the art does not supply (a green for `done`, a magenta for the terminal) are borrowed:
-inventing a hue a picture never shows is worse than keeping one that reads correctly.
+Hue slots the art does not supply (a green for `done`, a magenta for the terminal) are borrowed from
+the base theme: inventing a hue a picture never shows is worse than keeping one that reads correctly.
+A sleeve with no colour at all (a monochrome or duotone cover) supplies no hue for anything — its mean
+chroma vector is zero length, and the only angle that vector offers is 0 degrees, red — so every slot
+is borrowed and the window is the theme's own, as grey as the art it follows.
 """
 
 import argparse
@@ -40,6 +43,7 @@ BASE_WALLPAPER = "tokyo-grid.png"
 THEME_NAME = "pywal"
 PITCH, OFFSET = 20, 10  # the reference grid's spacing and its half-pitch offset
 TINT_CHROMA = 0.055  # backdrop chroma at which the window takes its full tint; below it, less
+NO_HUE = 0.01  # a mean chroma under this is not a colour: its angle is arithmetic, not the art
 
 
 # ---- colour space -----------------------------------------------------------
@@ -93,6 +97,13 @@ def as_hex(rgb01):
     return f"#{r:02x}{g:02x}{b:02x}"
 
 
+def oklch(value):
+    """A `#rrggbb` colour's lightness, chroma and hue in degrees."""
+    lab = to_oklab(hex_to_rgb(value))
+    return (float(lab[0]), float(math.hypot(lab[1], lab[2])),
+            math.degrees(math.atan2(lab[2], lab[1])) % 360)
+
+
 def contrast(a, b):
     """WCAG contrast ratio between two #rrggbb colours."""
 
@@ -141,11 +152,12 @@ def hue_gap(a, b):
     return min(d, 360 - d)
 
 
-def band_hue(cl, band, taken, fallback):
+def band_hue(cl, band, taken):
     """A hue from a cluster inside a hue band, ignoring clusters already spoken for.
 
     Statuses keep their meaning: `blocked` reads red, `working` amber, `done` green, in every theme.
-    The art decides *which* red and how much chroma, but not whether red means stop.
+    The art decides *which* red and how much chroma, but not whether red means stop. None when the
+    band holds no colour: the role then keeps the hue the theme already uses for it.
     """
     lo, hi = band
     found = []
@@ -155,9 +167,7 @@ def band_hue(cl, band, taken, fallback):
         inside = (lo <= c["hue"] <= hi) if lo <= hi else (c["hue"] >= lo or c["hue"] <= hi)
         if inside:
             found.append(c)
-    if not found:
-        return fallback
-    return max(found, key=lambda c: c["share"] * c["C"])["hue"]
+    return max(found, key=lambda c: c["share"] * c["C"])["hue"] if found else None
 
 
 def separate(hue, taken, minimum=28.0, prefer=-1):
@@ -182,9 +192,9 @@ def backdrop(cl):
     """The art's backdrop hue and chroma, as the mean of chroma *vectors*.
 
     Averaging hue angles is not averaging colours: a dark blue at 270 and a dark red at 10 average to
-    140, a green neither contains, and an empty set of them averages to 0 degrees, which is red. The
-    length of the mean is the chroma the art carries, which is what says how much tint the window
-    should take.
+    140, a green neither contains. The length of the mean is the chroma the art carries, which is what
+    says how much tint the window should take; the hue is None when that length is nothing, because a
+    zero vector has no direction and the only angle it can be given is 0 degrees — red.
 
     The pool is the dark clusters, since the backdrop is a background; an art with none contributes its
     darkest third instead.
@@ -194,30 +204,29 @@ def backdrop(cl):
     weight = sum(c["share"] for c in pool) or 1.0
     a = sum(c["share"] * c["C"] * math.cos(math.radians(c["hue"])) for c in pool) / weight
     b = sum(c["share"] * c["C"] * math.sin(math.radians(c["hue"])) for c in pool) / weight
-    return math.degrees(math.atan2(b, a)) % 360, math.hypot(a, b)
+    chroma = math.hypot(a, b)
+    return (math.degrees(math.atan2(b, a)) % 360 if chroma >= NO_HUE else None), chroma
 
 
 def roles(cl):
-    """Which cluster each role's hue comes from, kept apart so no two roles paint the same colour."""
+    """Which cluster each role's hue comes from; None where the art has no colour for it.
+
+    Kept apart from the theme it will be completed with: what the art says, and only that.
+    """
     hue_dark, chroma_dark = backdrop(cl)
     mids = [c for c in cl if 0.45 < c["L"] < 0.9 and c["C"] > 0.05]
-    accent = max(mids, key=lambda c: c["share"] * c["C"]) if mids else max(cl, key=lambda c: c["C"])
-
-    hue_accent = accent["hue"]
-    hue_blocked = band_hue(cl, (340, 40), [accent], 25)
-    hue_working = band_hue(cl, (40, 105), [accent], 55)
-    hue_done = band_hue(cl, (105, 180), [accent], 140)
-    hue_blocked = separate(hue_blocked, [hue_accent], prefer=-1)
-    hue_working = separate(hue_working, [hue_accent, hue_blocked], prefer=1)
-    hue_done = separate(hue_done, [hue_accent, hue_blocked, hue_working], prefer=1)
+    coloured = [c for c in cl if c["C"] > 0.02]
+    pool = mids or coloured
+    accent = max(pool, key=lambda c: c["share"] * c["C"]) if pool else None
+    taken = [accent] if accent else []
     return {
-        "hue_dark": hue_dark % 360,
+        "hue_dark": hue_dark,
         "tint": min(1.0, chroma_dark / TINT_CHROMA),
         "accent": accent,
-        "hue_accent": hue_accent,
-        "hue_blocked": hue_blocked,
-        "hue_working": hue_working,
-        "hue_done": hue_done,
+        "hue_accent": accent["hue"] if accent else None,
+        "hue_blocked": band_hue(cl, (340, 40), taken),
+        "hue_working": band_hue(cl, (40, 105), taken),
+        "hue_done": band_hue(cl, (105, 180), taken),
     }
 
 
@@ -242,14 +251,46 @@ def fitted(lum, chroma, hue, floor, bg):
     return colour
 
 
+# The hues of last resort, for a person whose theme says nothing about a role either.
+FALLBACK_HUES = {"accent": 250.0, "blocked": 25.0, "working": 55.0, "done": 140.0,
+                 "magenta": 305.0, "cyan": 215.0}
+ANSI_OF = {"magenta": 5, "cyan": 6}  # roles the base theme only has as an ANSI slot
+
+
+def own_colour(base, role):
+    """The colour `role` has in the base theme, as lightness, chroma and hue."""
+    base = base or {}
+    value = base.get("colors", {}).get(role) or base.get(role)
+    if not value and role in ANSI_OF:
+        value = (base.get("ansi") or [None] * 16)[ANSI_OF[role]]
+    if value:
+        return oklch(value)
+    return 0.700, 0.130, FALLBACK_HUES[role]
+
+
+def give_way(hue, borrowed, taken, prefer):
+    """The art's hue where it has one and a borrowed one otherwise, kept clear of the hues in `taken`."""
+    return separate(borrowed if hue is None else hue, taken, prefer=prefer)
+
+
 def build_theme(r, base):
     need = floors(base)
-    hue = r["hue_dark"]
-    # How much of the backdrop hue the art earns: it scales every chroma taken from that hue, so a white
-    # or grey cover yields a grey window instead of a tinted one.
-    tint = r["tint"]
-    accent_l = min(0.80, max(0.62, r["accent"]["L"]))
-    accent_c = min(0.16, max(0.10, r["accent"]["C"]))
+    # With no backdrop hue from the art, `tint` is 0 and every chroma it scales is 0 too, so the
+    # surfaces are neutral whatever angle they are built at.
+    hue = r["hue_dark"] if r["hue_dark"] is not None else 0.0
+    tint = r["tint"]  # how much of the backdrop hue the art earns: it scales every chroma taken from it
+    own = {role: own_colour(base, role) for role in ("accent", "blocked", "working", "done", "magenta", "cyan")}
+    accent = r["accent"]
+    accent_l = min(0.80, max(0.62, accent["L"] if accent else own["accent"][0]))
+    accent_c = min(0.16, max(0.10, accent["C"] if accent else own["accent"][1]))
+    # A role whose hue the art does not have keeps the one the person's theme already uses for it: a
+    # hue invented for a colourless sleeve is red, and a red status on a grey window is a lie about
+    # what is playing. Whatever the source, two roles on one hue would paint one colour, so each walks
+    # off the ones settled before it.
+    hue_accent = r["hue_accent"] if r["hue_accent"] is not None else own["accent"][2]
+    hue_blocked = give_way(r["hue_blocked"], own["blocked"][2], [hue_accent], prefer=-1)
+    hue_working = give_way(r["hue_working"], own["working"][2], [hue_accent, hue_blocked], prefer=1)
+    hue_done = give_way(r["hue_done"], own["done"][2], [hue_accent, hue_blocked, hue_working], prefer=1)
     bg = as_hex(lch(0.225, 0.025 * tint, hue))
     colors = {
         "background": bg,
@@ -261,20 +302,22 @@ def build_theme(r, base):
         "input": as_hex(lch(0.320, 0.035 * tint, hue)),
         "foreground": fitted(0.850, 0.055 * tint, hue, need["foreground"], bg),
         "muted": fitted(0.560, 0.065 * tint, hue, need["muted"], bg),
-        "accent": fitted(accent_l, accent_c, r["hue_accent"], need["accent"], bg),
-        "selection": as_hex(lch(0.320, 0.060 * tint, r["hue_accent"])),
-        "working": fitted(0.780, 0.135, r["hue_working"], need["working"], bg),
-        "blocked": fitted(0.660, 0.170, r["hue_blocked"], need["blocked"], bg),
-        "done": fitted(0.760, 0.120, r["hue_done"], need["done"], bg),
+        "accent": fitted(accent_l, accent_c, hue_accent, need["accent"], bg),
+        "selection": as_hex(lch(0.320, 0.060 * tint, hue_accent)),
+        "working": fitted(0.780, 0.135, hue_working, need["working"], bg),
+        "blocked": fitted(0.660, 0.170, hue_blocked, need["blocked"], bg),
+        "done": fitted(0.760, 0.120, hue_done, need["done"], bg),
     }
     colors["dim"] = colors["muted"]
     colors["idle"] = colors["muted"]
     colors["unknown"] = colors["muted"]
     colors["accent_foreground"] = colors["background"]
 
-    slots = {0: hue, 1: r["hue_blocked"], 2: r["hue_done"], 3: r["hue_working"], 4: r["hue_accent"],
-             5: separate(330, [hue, r["hue_accent"], r["hue_blocked"], r["hue_working"], r["hue_done"]]),
-             6: separate(200, [hue, r["hue_accent"], r["hue_blocked"], r["hue_working"], r["hue_done"]])}
+    # The two slots no role covers are the base theme's own magenta and cyan, walked off the hues in
+    # use only when the art claimed one of them.
+    taken = [hue, hue_accent, hue_blocked, hue_working, hue_done]
+    slots = {0: hue, 1: hue_blocked, 2: hue_done, 3: hue_working, 4: hue_accent,
+             5: separate(own["magenta"][2], taken), 6: separate(own["cyan"][2], taken)}
     ansi = []
     for slot in range(16):
         if slot == 0:
@@ -372,6 +415,9 @@ def recolor_model(model, hue, target_hex):
     moved to the theme's background lightness, so the wallpaper *is* the background the theme names
     rather than a neighbouring shade. Lightness moves by an offset, not a scale, so the grid keeps
     the contrast it had against its backdrop.
+
+    `hue` is None when the art has none, and then the ramp keeps the hue it already has: a sleeve with
+    no colour does not earn a shift, and a shift to a zero-chroma hue is a shift to red.
     """
     stops = to_oklab(model["stops_c"] / 255.0)
     L, chroma = stops[..., 0], np.hypot(stops[..., 1], stops[..., 2])
@@ -382,17 +428,19 @@ def recolor_model(model, hue, target_hex):
     target = to_oklab(hex_to_rgb(target_hex))
     target_c = float(np.hypot(target[1], target[2]))
     scale = min(2.0, max(0.2, target_c / flat_c))
-    rad = math.radians(hue)
+    rad = None if hue is None else math.radians(hue)
 
-    def turn(lum, chroma_values):
+    def turn(lum, a, b):
+        mag = np.hypot(a, b) * scale
+        angle = np.arctan2(b, a) if rad is None else rad
         return to_rgb(np.stack([np.clip(lum + (target[0] - flat_l), 0, 1),
-                                chroma_values * scale * math.cos(rad),
-                                chroma_values * scale * math.sin(rad)], axis=-1)) * 255.0
+                                mag * np.cos(angle),
+                                mag * np.sin(angle)], axis=-1)) * 255.0
 
     flat = to_oklab(model["flat"] / 255.0)
-    flat_colour = turn(np.array(flat[0]), np.array(float(np.hypot(flat[1], flat[2]))))
+    flat_colour = turn(flat[0], flat[1], flat[2])
     return dict(model,
-                stops_c=np.clip(turn(L, chroma), 0, 255),
+                stops_c=np.clip(turn(L, stops[..., 1], stops[..., 2]), 0, 255),
                 flat=np.clip(flat_colour, 0, 255))
 
 
@@ -490,11 +538,9 @@ def main(argv):
         "digest": digest,
         "title": args.title,
         "hues": {
-            "backdrop": round(r["hue_dark"]),
-            "accent": round(r["hue_accent"]),
-            "blocked": round(r["hue_blocked"]),
-            "working": round(r["hue_working"]),
-            "done": round(r["hue_done"]),
+            "backdrop": None if r["hue_dark"] is None else round(r["hue_dark"]),
+            **{role: round(oklch(theme["colors"][role])[2])
+               for role in ("accent", "blocked", "working", "done")},
         },
         "roles": report(theme, base),
         "flat": flat_hex,

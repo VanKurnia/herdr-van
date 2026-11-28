@@ -52,15 +52,19 @@ harder to read than the one it replaces.
 The backdrop is the exception, and it is measured rather than imposed: the theme's background takes
 its hue *and* how much chroma the art has, so a white or grey cover gives a grey window and a blue one
 gives a blue one. That hue is averaged as a chroma vector, never as an angle: angles average to
-colours the picture never had (a dark blue at 270° and a dark red at 10° average to a green 140°),
-and an empty set of them averages to 0°, which is red — a bright cover with no dark cluster used to
-paint the whole window maroon.
+colours the picture never had (a dark blue at 270° and a dark red at 10° average to a green 140°).
+
+A cover that carries no colour at all — a monochrome or duotone sleeve — has no hue to average, and the
+zero-length vector's only angle is 0°, red. So the hue is *absent* rather than zero: the backdrop's
+mean chroma under `NO_HUE` means there is nothing to say, and the window is the base theme's own grey.
+The wallpaper keeps the hue it already has instead of being shifted to red, and every role takes the
+hue `tokyo-night` uses for it.
 
 Statuses keep their meaning rather than following whatever the picture does — `blocked` red,
-`working` amber, `done` green — taken from the art when its palette has those hues, nudged apart
-(≥ 28°) when it does not, and borrowed when the art has none (a cover with no green still needs a
-green). Two roles landing on one hue is the failure mode this guards against: it paints two statuses
-the same colour.
+`working` amber, `done` green — taken from the art when its palette has those hues, and borrowed from
+the base theme when it has none (a cover with no green still needs a green). Hues in use are nudged
+(≥ 28°) off each other whichever source they came from, because two roles landing on one hue paints
+two statuses the same colour.
 
 ## Files
 
