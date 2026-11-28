@@ -7,7 +7,7 @@ import time
 
 BEAT_STALE_S = 90.0  # the mod beats every 10 s
 PROTOCOL_V = 1  # state.json's shape; bump when a field is renamed or removed
-LEVELS_EVERY_S = 0.030  # the publish floor: longer than the 23.2 ms hop on purpose, so one write per two analyses (21.5 Hz). Measured interleaved against 0.018: 20.1 % against 22.5 % of a core, and no picture anyone can tell apart at eight rows of dots.
+LEVELS_EVERY_S = 0.030  # the publish floor: longer than the 23.2 ms hop on purpose, so one write per two analyses (21.5 Hz). Measured interleaved against 0.018: 20.1 % against 22.5 % of a core, and no picture anyone can tell apart at ten rows of dots.
 COMMANDS = {"prev", "toggle", "next"}
 REPLACE_TRIES = 5  # a rename can lose to a reader on Windows; 4 waits of 20 ms ride it out
 COVER_SETTLE_S = 6.0  # how long after a track change the artwork may still be on its way
@@ -164,7 +164,7 @@ class Writer:
 
         The temp-and-rename path is what makes `state.json`, `tick` and `beat` safe to lose a race
         with, but it costs a file creation and a rename for every write, and this file is written
-        forty times a second: measured on this machine, 9.0 % of a core against 4.3 % in place. The
+        twenty-one times a second: measured on this machine, 9.0 % of a core against 4.3 % in place. The
         trade is safe for this one file — the mod treats a body it cannot parse as "keep the last good
         reading" — and a body cut short is never valid JSON, because the shape always ends in `}`.
         """

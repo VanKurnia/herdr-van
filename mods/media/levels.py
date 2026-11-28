@@ -17,8 +17,9 @@ HOP = 1024  # samples between analyses: a reading is at most one hop (23 ms) old
 # and transforming the newest 2048 means a reading is one chunk old, not one window — measured, the
 # capture call blocks 10.8 ms at 512 instead of 48.8 ms at 2048 (a 512 read mostly finds data the
 # shared-mode engine already buffered, whose period is ~10 ms and is therefore the floor here).
-# The transform is zero-padded to this: a 2048-sample window at 44.1 kHz has 21.5 Hz bins, so the
-# lowest bands (40-170 Hz) are one bin wide each and the log edges land wherever rounding puts them.
+# The transform is zero-padded to this: a 2048-sample window at 44.1 kHz in a 4096-point transform has
+# 10.8 Hz bins, so the lowest bands (40-170 Hz) are a dozen bins wide each and the log edges land
+# wherever rounding puts them.
 # Twice the length halves the bin and costs one longer FFT per block, which is microseconds.
 FFT_SIZE = 4096
 LOW_HZ = 40.0
@@ -96,7 +97,13 @@ FLUCT_HIGH_HZ = 8.0
 
 
 def voice_slice():
-    """The band indices whose centre frequency lands inside the voice's range."""
+    """The band indices whose centre frequency lands inside the voice's range.
+
+    Measured on the unfloored log centres — the same figure `band_centres()` returns — so this describes
+    the nominal band, not the widened slice `MIN_BAND_BINS` gives the lowest bands. The two disagree at
+    the bottom: bands 9-17 are nominal 305-1692 Hz, while the bins they actually cover start at 431 Hz,
+    so the 250-430 Hz region belongs to band 5 upward and is not in this slice.
+    """
     centres = [LOW_HZ * (HIGH_HZ / LOW_HZ) ** ((i + 0.5) / BANDS) for i in range(BANDS)]
     inside = [i for i, hz in enumerate(centres) if VOICE_LOW_HZ <= hz <= VOICE_HIGH_HZ]
     return (inside[0], inside[-1])

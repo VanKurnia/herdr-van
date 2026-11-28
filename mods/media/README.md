@@ -19,10 +19,10 @@ python -m pip install --target "$env:USERPROFILE\.config\herdr-app\mods\media\ve
 ```
 
 Pillow re-encodes the artwork at the size the row draws it: the mod publishes
-`data/media/art.json` (`{"px": 272}` from the sidebar's width, height and zoom) and the
-helper keeps the bytes the player handed over, re-encoding only when that number changes.
+`data/media/art.json` (`{"px": 272, "cut": 0.056, "span": 0.888}` for this 268 px row at zoom 1 — the
+square side rounded to 8 px, how much of its top the poster's edge hides, and the visible span) and the
+helper keeps the bytes the player handed over, re-encoding only when that changes.
 Without Pillow the art is still served, just at its full size.
-```
 
 - `winrt-*` (1.6 MB) reads the media session and the cover art.
 - `soundcard` + `numpy` (53 MB) capture the default output device's loopback for
@@ -43,7 +43,7 @@ in this folder or reopening the window makes it immediate.
 
 The music-note button in the sidebar footer toggles the row — the left of the two,
 beside the settings gear. Off hides the block and gives its
-80 px back to the lists; the setting is part of the layout, so it survives a
+268 px back to the lists; the setting is part of the layout, so it survives a
 restart.
 
 Hiding a block does not stop its mod: Herdr keeps the copy, and its timers, alive.
@@ -71,7 +71,7 @@ writer, and the constants `PROTOCOL_V`, `LEVELS_EVERY_S` and `BEAT_STALE_S`.
 
 ```
 helper -> state.json ("v": 1), levels.json, tick, cover-*.png
-mod    -> beat, cmd
+mod    -> beat, cmd, art.json
 ```
 
 `state.json` carries its protocol version as `"v"`, stamped after the record's
@@ -105,7 +105,7 @@ for a spectrum nothing could show; with the flag it costs ~1.3 % (measured: 11.5
 folded, 12.7 % after restoring). A beat with no second field, from an older mod, means yes.
 
 The levels move in real time, not per block: `envelope()` in `levels.py` turns a monotonic clock's
-delta into both the rise and the fall (45 ms attack, 0.25 s release). A rise is smoothed rather than
+delta into both the rise and the fall (45 ms attack, 0.15 s release). A rise is smoothed rather than
 instant, so a transient is drawn as an attack instead of snapped to full height; the fall is the
 slower half, so the bars still drop away rather than hanging. Both are clocked for the same reason: a
 per-block decay tied the fall to the device's block rate, so a track fell faster on a 48 kHz device
@@ -138,18 +138,18 @@ which reads as a staircase at any frame rate, so the pitch is 5 and there are te
 sparks and the beat swell advanced on an 80 ms clock — 12.5 Hz — while the notes landed at 21 Hz, which
 is exactly what "not synced with the song" looks like: the bars moved, and everything that moved
 between them stepped. The clock is 40 ms (25 Hz) and those decays are now scaled by the time that
-actually passed (`k = elapsed / 80`), so the faster clock makes them smoother instead of three times
+actually passed (`k = elapsed / 80`), so the faster clock makes them smoother instead of twice as
 faster. 40 ms and not 25 ms because every frame repaints the window: measured, the app costs 38 % of a
 core at 80 ms, 47 % at 60, 53 % at 40 and 80 % at 25.
 
 **The fall is 150 ms, not 250.** Clocked, like the rise, and measured on a capture: shortening it from
 250 to 150 ms raises the number of dot changes per second by about a fifth, with the mix's shape
 untouched — the bars let go of a beat before the next one arrives.
- `sky.js` raised every column with `level ** 0.7`
-and gave each column a floor of one dot, which is what made a correct spectrum still read as a row of
+**The resolution is the row's, not the maths.** `sky.js` used to raise every column with `level ** 0.7`
+and give each column a floor of one dot, which is what made a correct spectrum still read as a row of
 equal bars: the gamma pulled quiet columns up toward the middle, and the floor made sure nothing was
 ever empty. The mapping is linear now, and a column with nothing in it is a gap. The row's height also
-fixes the resolution — 268 px fits eight rows of dots, so the picture is quantised to eight steps,
+fixes how finely that shows — 268 px fits ten rows of dots, so the picture is quantised to ten steps,
 which is a property of the row rather than of the maths.
 
 **Latency: what a bar's height is actually made of.** Four stages, each one measured on this machine
@@ -159,7 +159,7 @@ rather than assumed, and each one able to hide the others' cost:
 |---|---|---|
 | capture: how long a read blocks | 48.8 ms (`blocksize=2048`) | **23.2 ms** (`1024`, into a rolling 2048 window) |
 | analysis: how old a reading is | 46.4 ms | **23.2 ms** (`HOP = 1024`, 43 Hz) |
-| publish: how long a reading waits for a write | 94 ms median | **46 ms median** (21.5 Hz, measured 24 Hz) |
+| publish: how long a reading waits for a write | 94 ms median | **46 ms median** (21.5 Hz) |
 | write to the mod noticing it | 1.2 ms median, 5 ms max | unchanged |
 | paint | ≤ 16.7 ms | unchanged |
 
@@ -173,7 +173,10 @@ against a 23.2 ms hop the stream ran at 27 Hz, not 43, so the floor is 30 ms and
 reading but cost 1.2 points of a core for 43 extra device calls a second, which is what kept the
 helper at 20-22 %. And a 21 Hz stream is expensive to *write*: `_stream()` writes `levels.json` in
 place rather than through a temp file and a rename, because the atomic path measured 9.0 % of a core
-at 40 Hz against 4.3 % in place. The helper now runs at **14-17 %** of a core.
+at 40 Hz against 4.3 % in place. The helper now runs at **14-17 %** of a core while a track plays and
+the sidebar is expanded; the 11.5 % in Setup is the same helper with the bars off (folded), and the
+20.1 % / 22.5 % pair quoted in `store.py` is that file's own publish-interval comparison, not this
+figure.
 
 The floor of this design is not code: the shared-mode WASAPI engine period (~10 ms, which a read
 mostly waits for) and one paint frame (~16.7 ms).
@@ -196,8 +199,10 @@ mod reading the same file is retried rather than raised: an exception there woul
 kill the thread that keeps the file fresh, and nothing would rewrite it. `state.json` and
 new cover art wake the mod
 through a folder watch (~150 ms), so a pause or a track change shows promptly.
-`levels.json` stays on its 80 ms timer (`LEVELS_MS`) — the watch coalesces at
-~155 ms, slower than the bars read. The watch compares basenames only, so `tick`, `beat`, `cmd`
+`levels.json` is read on the row's own 40 ms clock (`LEVELS_MS`), deduped by body: the watch only
+makes a write land a tick sooner, because it coalesces at ~155 ms — reading the bars on the watch alone
+drew them at 6.4 Hz while the helper published at 21.5, and every frame the sparks asked for was spent
+over bars that had not changed. The watch compares basenames only, so `tick`, `beat`, `cmd`
 and `helper.lock` arriving in the same batch never trigger a re-read.
 
 ### The clock and the transport
@@ -246,7 +251,7 @@ bindings it carries. These are the places where the drawing runs into it.
   no gradient background; every gradient in the row is a `window.paint_path(...)`
   element instead — the scrims over the cover, the skyline's columns.
 - `paint_path` is the only native painting primitive (`gpui-kit.d.ts:20530`), so
-  everything shaped or shaded is a path: the fades, the spectrum curve, the
+  everything shaped or shaded is a path: the fades, the dot matrix, the
   skyline.
 - `.opacity()` on a `paint_path` element does not change the rendered pixels
   (measured, not declared; measured earlier and not re-verified since), so the
@@ -301,36 +306,44 @@ the panel.
 - The spectrum shows what the machine actually plays, via WASAPI loopback on the
   default output device. It is not a per-player signal, so muted system audio
   reads as silence.
-- The spectrum is one painted curve, not a row of bars: a Catmull-Rom line through the 28 levels,
-  with the same curve closed along the baseline underneath and filled by a gradient of the band's
-  colour. Colour is sampled per segment and eased across the seams between the four zones, so the
-  hue runs violet→red→green→cyan instead of switching at a boundary (`FADE` in `ui.js` sets how many
-  bands either side of a seam the two colours blend across). A segment carries its own stroke and
-  its own fill: 54 painted pieces per render.
+- The spectrum is a dot matrix, not a curve: 28 log-spaced bands interpolated across the columns the
+  row is wide enough for, each column a stack of 4 px dots. A column's dots are drawn as one stroked
+  subpath with `dash_array([DOT, PITCH_Y - DOT])` — the dashes are the dots — and every subpath's
+  length is a whole number of dash periods, because the dasher carries its phase from one subpath to
+  the next and unequal lengths would walk the dot rows out of line column by column. Columns are
+  batched into `BODY_ZONES` (24) shared paths by colour, the lit tips into `ZONES` (8), and the caps
+  and landing flashes into one path each, so a frame is about 34 painted pieces rather than the ~900
+  it would be at one element per dot — plus up to 14 sparks and their trails. What moves over the
+  matrix — a cap per column that sinks, sparks thrown off the tips on a hit, a flash where one lands —
+  is described in `sky.js`.
+- Each column is coloured by the frequency it stands for, from one ramp: the theme's accent taken down
+  toward the background at the bass end and up toward white at the air end (`bandColor()` in `ui.js`),
+  sampled at the 24 body zones (8 for the tips), so the ramp moves a step every two columns instead of
+  jumping between four flat zones. A column's dots fade toward the baseline by absolute height, and the
+  lit tip drawn over each column is what keeps a short column readable at its top.
+- Covers are stored under a content-addressed name so a new track never shows a
+  stale decoded image, and the previous cover is pruned.
+- The matrix is redrawn while a track plays, and not at all while it is paused or the sidebar is
+  folded below 160 px (there the row draws no bars; the header and art still do). Motion is data-driven: a painted path cannot be
+  eased between values, so the update rate is the frame rate. `LEVELS_MS` in `main.js` is the row's
+  clock (40 ms, 25 Hz): it re-reads the level stream, ages the motion, and asks for a frame only when
+  something visible would change. `LEVELS_EVERY_S` in `store.py` is the helper's publish floor
+  (0.030: the 30 ms floor against a 23.2 ms hop, so one write per two analyses and a 21.5 Hz stream).
+  Reading the levels only on the folder watch — which coalesces at ~155 ms — drew the bars at 6.4 Hz
+  against that 21.5 Hz stream, which is what looked like a low frame rate; the row's clock reads them
+  now, deduped by body. Identical bodies are not rewritten. The level curve is linear (`LIFT` in
+  `sky.js`), so a column's height is its level.
 - The seam blend is in polar OKLCH (`blend()` in `ui.js`), not in channels. Blending channels
   passes through grey: red→green lands on tan (chroma 0.070) where interpolating the hue as an
-  angle lands on amber (0.149), and green→cyan lands on a washed mint (0.076) instead of teal
-  (0.122). Measured both ways; the polar blend costs ~31 µs per render, i.e. nothing.
+  angle lands on amber (0.149). Measured both ways; the polar blend costs ~31 µs per render, i.e.
+  nothing. The palette is one accent ramped to the background and to white, so the seams it smooths
+  are between neighbouring columns rather than between four saturated hues.
 - Painting one element per colour region instead was tried and rejected: 16 zone paths with
   horizontal gradients (plus 27 per-band washes) looked the same or worse — one tint per piece puts
   a colour edge at every piece boundary, and a single neutral overlay for the fade reads as frosted
   glass because it cannot match the backdrop the layout paints — and it measured no cheaper. In this
   build the cost tracks gradient brushes and draw calls, not element count: fewer, larger
   gradient-filled paths lost to more, smaller solid-coloured ones.
-- The fill's box starts at the loudest band, so the gradient is at full strength at the curve and
-  gone at the baseline. `Background.stop` percentages are not honoured in this build — they render
-  flat — which is why this is a plain from→to gradient inside a box that begins at the peak.
-- Each band keeps the theme colour of the frequency range it stands for, read off the same log
-  scale as the bands (40 Hz–16 kHz): sub-bass below 60 Hz, bass to 250, vocal to 2 kHz, treble
-  above. `BAND_STOPS` in `ui.js` holds the four stops and their theme colour names. A hairline sits
-  under each band so a sample's place stays readable while the curve moves.
-- Cover art is stored under a content-addressed name so a new track never shows a
-  stale decoded image, and the previous cover is pruned.
-- The curve refreshes about 8 times a second while a track plays, and not at all while it is
-  paused or the sidebar is folded below 160 px (there the row is cover-only). Motion is
-  data-driven: a painted path cannot be eased between values, so the update rate is the frame
-  rate. `LEVELS_MS` in `main.js` is the mod's read interval and `LEVELS_EVERY_S` in `store.py` is
-  the helper's publish interval, but the real ceiling is the capture block in `levels.py`
-  (`BLOCK / RATE` = 2048/44100 = 46 ms, so 21.5 Hz); the 8.6 Hz you see is `LEVELS_EVERY_S = 0.08`
-  dropping every second block. Identical bodies are not rewritten. Dots were laid out with a
-  gamma (`value` in `ui.js`) so the levels music reaches spend the band's whole height.
+- The fade over the matrix runs across the band rather than per column, from the colour at full
+  strength down to its transparent version; `Background.stop` percentages are not honoured in this
+  build — they render flat — which is why it is a plain from→to gradient.
