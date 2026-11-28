@@ -470,8 +470,14 @@ def main(argv):
     art = paint_wallpaper(recolor_model(model, r["hue_dark"], theme["background"]))
     flat_hex = as_hex(art[height - 40:].reshape(-1, 3).mean(axis=0) / 255.0)
 
+    # The wallpaper is named after its own pixels, not after the cover. The app caches images by name, so
+    # a name that survives a regeneration serves the old picture: naming these after the cover meant that
+    # changing how the theme is derived (or anything else that recolours the same song) left the window on
+    # the picture the previous generation drew. A name that changes with the file cannot go stale, and
+    # retiring the old generation keeps the folder to one picture.
     digest = hashlib.sha1(cover.read_bytes()).hexdigest()[:12]
-    wall_path = home / "backgrounds" / f"pywal-{digest}.png"
+    pixels = hashlib.sha1(art.round().astype(np.uint8).tobytes()).hexdigest()[:12]
+    wall_path = home / "backgrounds" / f"pywal-{pixels}.png"
     Image.fromarray(art.round().astype(np.uint8)).save(wall_path)
 
     theme_path = home / "themes" / f"{THEME_NAME}.json"

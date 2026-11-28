@@ -13,7 +13,9 @@ colours: a wallpaper for the background and a theme for everything drawn on top.
   files (`beat`, `tick`, `levels.json`) is dropped, and both paths pause while `window()?.visible` is
   false. The watch is cancelled in `close()`.
 - Runs `pywal.py` on the cover: clusters the art in OKLab, takes each role's **hue** from it, and
-  writes `themes/pywal.json` plus `backgrounds/pywal-<hash>.png`.
+  writes `themes/pywal.json` plus `backgrounds/pywal-<pixels>.png` — named after the picture's own
+pixels, because the app caches images by name and a name that outlives its content serves the old
+picture (the wallpaper of a song whose colours were re-derived once stayed as it first looked).
 - Applies both: the theme through `app.theme`, the wallpaper as the one `backgrounds/…` field of the
   shown layout (a text edit of that field, so sizes, colours and mods in that file are untouched).
 - Renders nothing. Its floating slot stays out of the way.
