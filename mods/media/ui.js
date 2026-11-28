@@ -175,7 +175,10 @@ export function row({
     )
     // Fits: drawn in flow, nothing moves. Overflows: a copy travels left to its end and back, which is
     // the only motion the host animates for `left`.
-    .when(marquee.travel === 0, (el) => el.child(div().whitespace_nowrap().child(label)))
+    // The clip is HEAD_H tall, so its text has to be centred inside it: left at the top of the clip it sat
+    // 3.5 px above the icon beside it (measured), where every section title in the sidebar is centred —
+    // and it also jumped down when a long title started travelling, since that copy is centred.
+    .when(marquee.travel === 0, (el) => el.child(div().h(HEAD_H).flex().items_center().whitespace_nowrap().child(label)))
     .when(marquee.travel > 0, (el) =>
       el.child(
         div()
