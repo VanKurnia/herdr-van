@@ -1,4 +1,4 @@
-// The row itself: a cover, two lines of text, the skyline, and the transport. Nothing here reads a
+// The row itself: a cover, one header line, the skyline and the art. Nothing here reads a
 // file, runs a process or keeps state: it is handed the values and draws them.
 import { div, image, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
@@ -105,8 +105,9 @@ export function clock(seconds) {
   return hours ? `${hours}:${String(minutes).padStart(2, "0")}:${rest}` : `${minutes}:${rest}`;
 }
 
-// The band tones, as one function of position: each column takes the colour of the register it
-// stands for, so the skyline reads as four zones rather than a continuous rainbow.
+// The band tones, as one function of position: a column takes the colour of the register it stands
+// for, off one continuous ramp, so the skyline changes a step at a time rather than at four flat zone
+// edges.
 export function palette(n, t) {
   const zones = Array.from({ length: n }, (_, i) => bandColor(i, n, t));
   return (u) => zones[Math.max(0, Math.min(n - 1, Math.round(u)))];

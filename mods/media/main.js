@@ -20,16 +20,19 @@ import { backoffMs, startHelper, stopHelper } from "./helper.js";
 import { row, bandOf, artShape, HEAD_PAD } from "./ui.js";
 import { Sky } from "./sky.js";
 
-const COMPACT_PX = 160; // below this the row is cover-only: no text, no bars
+const COMPACT_PX = 160; // below this the row stops drawing the bars; the header and art still draw
 const REST_GAIN = 0.5; // the art's weight with no voice to follow: half way between floor and full
-const LEVELS_MS = 40; // the row's clock: it advances the sky and draws it, and that used to be 80 ms.
-// The bars arrive on the helper's writes, so 80 only set how often the *motion* between readings
-// moved — the caps sinking, the sparks flying, the beat swell fading. At 12.5 Hz those read as a
-// stutter, which is what a spectrum looks like when it is "not synced with the song": the notes were
-// landing at 21 Hz while everything that moved was stepping at 12.5. Measured, 25 ms costs a few
-// percent of the app's CPU only while something is actually moving, because frame() reports still and
-// the notify is skipped.
-const FRAME_MS = 66; // the sparks' clock; each frame repaints the whole window
+const LEVELS_MS = 40; // the row's clock: it re-reads the level stream and advances the sky. 40 ms is
+// 25 Hz against a helper that publishes at 21.5, so a tick rarely has nothing new; the read is deduped
+// by body, so one that does costs a file read and no repaint. The bars used to be read only on the
+// folder watch, which coalesces at ~155 ms: that drew the spectrum at 6.4 Hz, and every frame the
+// sparks asked for was spent over bars that had not changed.
+const READ_TIMEOUT_MS = 1000; // a level read that never settles must not lock the bars out
+const FRAME_MS = 90; // the smallest gap between two repaints of this row: 11 Hz. One repaint of the
+// window measured ~35 ms here with a busy terminal beside the row, so the rate IS the cost: 25 Hz drew
+// 97 % of a core, 16.7 Hz ~55 %, this ~45 %. The data arrives at 21.5 Hz with ten dot heights to show
+// it, so a frame past this rate is a redraw that differs by less than one row. Raise it if the sparks
+// look stepped; lower it if the window matters more than they do.
 const BEAT_MS = 10000;
 const TICK_STALE_S = 15; // the helper ticks every second
 const LAUNCH_GRACE_MS = 10000; // a fresh helper needs a few seconds to import winrt and tick
@@ -37,8 +40,9 @@ const STALE_RETRIES = 2; // relaunches before a helper that is up but wedged is 
 const OFFLINE_AFTER = 2; // failed launches before the row says why it is empty
 const PROTOCOL_V = 1; // the state.json shape this mod reads; mirrors store.py's PROTOCOL_V
 const AUDIO_WHY = "audio: "; // marks a reason the audio thread published, so a launcher's is never mistaken for one
-// The helper writes levels.json at most every 25 ms: a watch event is the read trigger, so a tick
-// that has nothing new reads nothing. state.json and the cover are the payloads the row re-reads;
+// The helper writes levels.json at most every 30 ms (one write per two analyses, ~21.5 Hz): the clock
+// reads it, the watch only makes a write land a tick sooner, so a tick whose body is unchanged reads
+// nothing and paints nothing.
 // levels.json is the stream; tick, beat, cmd and helper.lock are pulses nothing here acts on.
 const STATE_FILES = /^(state\.json|cover-[0-9a-f-]+\.png)$/;
 const LEVELS_FILE = /^levels\.json$/;
@@ -99,8 +103,19 @@ export default class Media extends View {
     this.nowBody = null; // the transport body last published for the footer
     this.headW = 0; // the header row, in window px: what the label's box is cut from
     this.textW = 0; // the label unclipped, which is what says how far it has to travel
-    // Whether the sky is mid-motion, so a level reading need not ask for a frame of its own.
-    this.skyMoving = false;
+    // Every redraw this row asks for on its own goes through one gate: the host repaints the whole
+    // window per notify, and a second one asked for while the first is still drawing is cancelled and
+    // reported ("this view cannot be rendered … interrupted"). So a tick notifies only when the picture
+    // it would draw differs from the last one asked for, and never more often than FRAME_MS. Event
+    // paths that add their own notify (a state read, a hover, a resize, the footer's shared clock) are
+    // outside it and can still land inside a frame.
+    this.drawnSig = null;
+    this.notifiedAt = 0;
+    // A level read in flight: the clock asks for one every tick, and they must not queue.
+    this.readingLevels = false;
+    this.readingSince = 0;
+    // Whether the sky has been settled for the current inactive stretch (pause, stop, folded rail).
+    this.settled = false;
     // What moves above the columns — sparks, peak caps, landings — has to outlive a render, so it
     // lives here rather than in ui.js.
     this.sky = new Sky();
@@ -119,13 +134,19 @@ export default class Media extends View {
         if (name === "prev" || name === "toggle" || name === "next") this.send(name, cx);
       }
     });
-    // One clock for the row: this tick advances the sky and draws it; it does not read the level
-    // file, because the watch does that when the helper actually writes. A reading that would paint
-    // the frame already on screen asks for nothing.
+    // One clock for the row: this tick re-reads the level stream and advances the sky. It reads the
+    // file itself because the folder watch coalesces at ~155 ms: reading only on the write drew the
+    // spectrum at ~6.4 Hz while the helper published at 21.5, so the bars — the largest thing on
+    // screen — moved at a third of the rate of the sparks over them. The read is deduped by body, so a tick
+    // with nothing new costs one file read and no repaint, and the repaint it does ask for is the one the
+    // sparks were already paying for.
     cx.timer.every(LEVELS_MS, (cx) => {
       if (!this.presenting()) return;
-      this.skyMoving = this.sky.frame();
-      if (this.skyMoving) cx.notify();
+      this.readLevels(cx);
+      // Ages the caps, the flashes, the sparks and the swell. What it reports is not consulted: the
+      // gate below decides from the drawn signature, which is the same question asked precisely.
+      this.sky.frame();
+      this.requestFrame(cx);
     });
     cx.timer.every(BEAT_MS, (cx) => this.beat(cx));
     // Parking follows the layout, and a hidden copy keeps its timers: this tick is what
@@ -133,15 +154,13 @@ export default class Media extends View {
     // second for the clock, which no file event provides.
     cx.timer.every(1000, (cx) => {
       this.syncParked(cx);
-      // A playing track needs a redraw a second for its clock, whether the player reports a length
-      // or the row is counting one itself — but not for a window nobody is looking at, whose
-      // redraw costs the same as a visible one.
-      if (this.state?.playing && this.presenting()) cx.notify();
+      // The footer's transport was the last thing this row drew on a timer; it reads `shared("media.now")`
+      // now, so nothing here needs a redraw for the clock.
     });
     // state.json, the cover and a new levels.json are the reasons to re-read something: tick, beat,
     // cmd and helper.lock arrive in the same batches. Watch paths are absolute with a `\\?\` prefix,
-    // so compare basenames only. Reading levels on the write instead of on a clock is what makes the
-    // stream event-driven: no tick reads a file the helper did not just write.
+    // so compare basenames only. The watch is a prompt, not the cadence: it coalesces at ~155 ms, so
+    // the levels are re-read on the clock above and this only makes a write land a tick sooner.
     cx.spawn(async (cx) => {
       const dir = `${appHome()}/data/media`;
       const base = (p) => p.split(/[\\/]/).pop();
@@ -338,60 +357,144 @@ export default class Media extends View {
   }
 
   // Bars only move while a track plays, and only when the bars are on screen: a folded
-  // sidebar (< 160 px) does not draw them at all. Called by a watch event for a new levels.json,
-  // not by the frame clock.
+  // sidebar (< 160 px) does not draw them at all. Called by the frame clock and by a watch event,
+  // whichever comes first: the watch alone drew the bars at its ~155 ms coalescing.
   readLevels(cx) {
     if (!this.active()) {
-      // Nothing is being read, so the art settles back to rest instead of holding the last chorus.
+      // Nothing is being read, so the sky is told so once: a pause, a stop or a folded rail settles
+      // the bars to their baseline instead of leaving the last chorus standing with caps sinking onto
+      // it. A settle is a transition, not a state — repeating it 25 times a second would re-allocate
+      // the sky's arrays for a result identical to the last one.
+      if (!this.settled) {
+        this.settleSky();
+        this.settled = true;
+        // Collapsing a chorus to the baseline is a big visible change: the settled picture becomes the
+        // baseline every later frame is compared against, and the gate draws it.
+        this.drawnSig = null;
+      }
       const was = this.gain;
       this.breathe();
-      if (Math.abs(this.gain - was) > 0.002) cx.notify();
+      // The art's weight converges for about a second after a pause, so this branch used to repaint at
+      // the clock's full rate for a change of a few 1/255 of opacity. The gate decides: no pixel, no
+      // frame — and never a notify on top of a render that is still running.
+      this.requestFrame(cx);
       return;
     }
+    this.settled = false;
+    // The clock calls this on every tick, so a read still in flight is never queued behind itself —
+    // but a read that never settles must not lock the bars out for the session, so the guard expires.
+    if (this.readingLevels && Date.now() - this.readingSince < READ_TIMEOUT_MS) return;
+    this.readingLevels = true;
+    this.readingSince = Date.now();
     cx.spawn(async (cx) => {
-      const body = await readText("levels.json");
-      if (body === this.levelsBody) return;
-      this.levelsBody = body;
       try {
-        const payload = JSON.parse(body);
-        this.levels = payload.l ?? [];
-        this.voice = typeof payload.v === "number" ? payload.v : 0.5;
-      } catch {
-        // Keep the last good reading rather than blanking the skyline: a parse that fails is this
-        // reader's problem, not the absence of sound.
+        const body = await readText("levels.json");
+        if (body === this.levelsBody) return;
+        this.levelsBody = body;
+        try {
+          const payload = JSON.parse(body);
+          this.levels = payload.l ?? [];
+          this.voice = typeof payload.v === "number" ? payload.v : 0.5;
+        } catch {
+          // Keep the last good reading rather than blanking the skyline: a parse that fails is this
+          // reader's problem, not the absence of sound.
+        }
+        // Every new reading is also where a hit is heard and thrown.
+        this.sky.read(this.levels, Boolean(this.state?.playing), {
+          ...this.geom(),
+          t: theme(),
+          // The track's own identity, the one the clock uses. `session` is a boolean, so keying on it
+          // made the per-track reset fire once in the app's life.
+          key: this.clockKey ?? null,
+        });
+        this.breathe();
+        // The frame itself is asked for by the clock above, through the one gate: a reading that made
+        // this tick's picture different is drawn then, and a reading that changed nothing asks for
+        // nothing.
+      } finally {
+        this.readingLevels = false;
       }
-      // Every new reading is also where a hit is heard and thrown.
-      this.sky.read(this.levels, Boolean(this.state?.playing), {
-        ...this.geom(),
-        t: theme(),
-        key: this.state?.session ?? null,
-      });
-      this.breathe();
-      // Only ask for a frame when the sky is still: mid-flight, the frame clock draws within one
-      // frame interval anyway, so a second notify per reading repaints the window for nothing.
-      // Still is not the same as changed, though: a reading that rounds to the same bars and the
-      // same art alpha would repaint the window with the picture it already shows. Compare what
-      // would be *painted* — one pixel per step of bar height, one step of opacity — and skip that.
-      const painted = this.painted();
-      const same = painted === this.paintedSig;
-      this.paintedSig = painted;
-      if (!this.skyMoving && !same) cx.notify();
     });
   }
 
-  // What the next frame would draw, at the resolution the frame can show it: each band in whole
-  // pixels of bar height, the art's weight in whole 1/255 of opacity. Two readings that agree here
-  // are the same picture, so a notify would only repaint the window with what it already shows.
-  painted() {
-    const { width, height } = this.geom();
-    const barH = Math.max(1, bandOf(width, height).barH);
-    const bars = (this.levels ?? []).map((level) => Math.round((level ?? 0) * barH)).join(",");
-    return `${bars}|${Math.round(this.gain * 255)}|${this.state?.playing ? 1 : 0}`;
+  // The sky with nothing playing: one dot per column, no caps, no sparks, no swell. Told rather than
+  // inferred, because no reading arrives while the row is inactive. It also re-measures the columns,
+  // so a resize during a pause is picked up instead of keeping the old count and offset.
+  settleSky() {
+    const n = Math.max(2, this.levels?.length || 28);
+    this.sky.read(new Array(n).fill(0), false, {
+      ...this.geom(),
+      t: theme(),
+      key: this.clockKey ?? null,
+    });
+    // The settled picture is what the next tick must compare against, so the seed is cleared rather
+    // than stored: the gate recomputes it from the sky the settle just produced.
+    this.drawnSig = null;
   }
 
-  // Whether the row has sound to draw: playing, on screen, and wide enough to show the bars at all.
+  // Ask for a repaint if — and only if — it would change a pixel, and never twice inside one frame.
+  // This is the frame budget of the row's own clock in one place: the bars, the caps, the flashes, the
+  // sparks, the art's weight, whether the track plays and whether the helper answers. A tick that
+  // changes none of them costs a string compare and nothing else.
+  requestFrame(cx) {
+    // Nobody is looking: a redraw of a minimized window costs what a visible one does. The watch can
+    // reach this while minimized, so the check belongs here and not only at the clock.
+    if (!this.presenting()) return;
+    const sig = this.drawn();
+    if (sig === this.drawnSig) return;
+    const now = Date.now();
+    if (now - this.notifiedAt < FRAME_MS) return;
+    this.drawnSig = sig;
+    this.notifiedAt = now;
+    cx.notify();
+  }
+
+  // Everything the row draws, in the units it draws in: the geometry, the dot counts, each cap's row,
+  // the flashes, every spark's rounded position and state, the art's opacity, whether the track plays,
+  // and whether the helper still answers (that last one dims the whole band).
+  drawn() {
+    const sky = this.sky;
+    const now = Date.now();
+    let sparks = "";
+    for (const s of sky.sparks ?? []) {
+      if (!s.state || s.state === "idle" || now < (s.startAt ?? 0)) continue;
+      const p = sky.pos(s, now);
+      // The state as well as the position: a spark that lands stops moving, and its retirement is a
+      // change of state that still has to be painted out.
+      sparks += `${s.k}:${Math.round(p.x)},${Math.round(p.y)},${s.state};`;
+    }
+    return [
+      // The geometry too: a resize moves the columns without changing any dot count, and a signature
+      // that missed it would leave the skyline off-centre until the next reading.
+      sky.cols ?? 0,
+      Math.round(sky.offX ?? 0),
+      sky.rows ?? 0,
+      Math.round(this.geom().barH),
+      (sky.used ?? []).join(","),
+      (sky.caps ?? []).map((c) => Math.round(c)).join(","),
+      // The flash and the art's opacity in 1/32 steps, not 1/255. They are the two things that move on
+      // every tick while they fade, and at 1/255 the gate could never rest: a 32-step ramp is a smooth
+      // fade to the eye and lets a tick that moved nothing visible cost nothing.
+      (sky.flash ?? []).map((f) => Math.round(f * 32)).join(","),
+      sparks,
+      Math.round(this.gain * 32),
+      this.state?.playing ? 1 : 0,
+      this.launchFailures >= OFFLINE_AFTER || this.staleRetries >= STALE_RETRIES ? 1 : 0,
+    ].join("|");
+  }
+
+  // Whether the row has sound to draw: playing, on screen, wide enough for the bars, and with a helper
+  // that still answers. An offline helper with a player that still reports "playing" left the last
+  // chorus on screen for ever, dimmed and breathing, under a row that said offline.
   active() {
-    return !this.parked && this.presenting() && Boolean(this.state?.playing) && this.width >= COMPACT_PX;
+    return (
+      !this.parked &&
+      this.presenting() &&
+      Boolean(this.state?.playing) &&
+      this.width >= COMPACT_PX &&
+      this.launchFailures < OFFLINE_AFTER &&
+      this.staleRetries < STALE_RETRIES
+    );
   }
 
   // The artwork breathes with the voice: an envelope follower over the helper's voice score, fast to
@@ -403,7 +506,7 @@ export default class Media extends View {
     this.gainAt = now;
     // A new track is a new breath: keep the old passage's baseline and the first few seconds of the
     // next song would be spent chasing a level it never had.
-    const key = this.state?.session ?? null;
+    const key = this.clockKey ?? null;
     if (key !== this.breathKey) {
       this.breathKey = key;
       this.base = null;
@@ -450,7 +553,8 @@ export default class Media extends View {
     const body = JSON.stringify(now);
     if (body === this.nowBody) return;
     this.nowBody = body;
-    setShared("media.now", now);  }
+    setShared("media.now", now);
+  }
 
   // A label too long for the header scrolls itself; one that fits sits still. The travel is the
   // measured overflow of the box the header actually offers, and the pass is slow enough to read.
@@ -530,6 +634,9 @@ export default class Media extends View {
         this.wantsArt(Math.round(shape.side * zoom), shape.cut, shape.span, cx);
         this.width = w;
         this.height = h;
+        // A resize re-measures the sky — its column count, its offset and its row count depend on this
+        // box — so the settle that runs while the row is inactive has to run again.
+        this.settled = false;
         // A width change is the only moment the answer can flip, so the beat goes out at once
         // rather than up to a beat late.
         if (this.wantsBars() !== before) this.beat(cx);

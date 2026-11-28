@@ -21,10 +21,10 @@ const POOL = 14; // sparks in flight at once, two dots each
 const TAIL_MS = 55; // how far a spark's trail follows behind it
 const LAND_MS = 150; // how long the dot that lands lingers before it goes
 const CAP_SINK = 0.5; // px a peak cap falls per 80 ms
-const LIFT = 1.0; // the curve the level is raised by: linear, so a column's height is its level
+const LIFT = 1.0; // the exponent a level is raised by: linear, so a column's height is its level.
 // It was 0.7, a gamma that lifted quiet columns toward the middle of the band and pulled loud ones
-// down, so every bar looked much alike. Per-band scaling had already flattened this spectrum once
-// (contrast 0.41 -> 0.11) and the gamma finished the job, so it is gone.
+// down, so every bar looked much alike; per-band scaling had already flattened this spectrum once
+// (contrast 0.41 -> 0.11) and the gamma finished the job.
 const SWELL = 0.22; // how much the beat swells the whole skyline
 const ZONES = 8; // shared paths: the tips are gathered into this many colour zones
 const BODY_ZONES = 24; // the columns' own colour steps: finer than the tips, so the ramp stays smooth
@@ -40,7 +40,10 @@ const VOICES = [
 ];
 
 // A column's pixel height for a number of dots: the gaps between rows are real space, and they are
-// what make the columns a matrix rather than a bar.
+// what make the columns a matrix rather than a bar. An empty column comes out at -1, which is what
+// keeps the dash phase intact: the body segment below runs to `baseline + (PITCH_Y - DOT)`, so its
+// length is `h + 1`, a whole number of dash periods only for this value. Anything drawing from an
+// empty column's top has to clamp it — see `spawn`.
 const heightOf = (dots) => dots * PITCH_Y - (PITCH_Y - DOT);
 
 // A hop slows into its apex and speeds up out of it, which is what draws an arc rather than a
@@ -72,6 +75,11 @@ export class Sky {
     const cols = Math.max(8, Math.floor(width / PITCH_X));
     const rows = Math.max(2, Math.min(12, Math.floor((barH - BASE - PITCH_Y - 4) / PITCH_Y)));
     this.cols = cols;
+    // A vertical resize lowers `rows`: caps measured at the old height would hang above the band for
+    // the eight seconds they take to sink into it. Clamp them to the new top row.
+    for (let c = 0; c < this.caps.length; c += 1) {
+      this.caps[c] = Math.min(this.caps[c], heightOf(rows));
+    }
     // The columns stand on a PITCH_X grid and the ink of the first one starts at the grid's own left
     // edge, so a band that is not a whole number of pitches wide leaves a remainder: it is split
     // between the two sides, and the skyline sits centred instead of pushed left with a gap on the
@@ -91,8 +99,8 @@ export class Sky {
     });
   }
 
-  // Called on every new level reading (12.5 Hz): how tall the columns are, where the caps are, and
-  // what to throw.
+  // Called on every new level reading (about 21 Hz, on the row's clock): how tall the columns are,
+  // where the caps are, and what to throw.
   read(levels, playing, { width, barH, t, key = null }) {
     const live = playing && levels.length > 1;
     // A new track is measured from scratch: the voices' baselines are that song's, not the last one's.
@@ -150,27 +158,33 @@ export class Sky {
     }
   }
 
-  // Called ~30 times a second: ages the caps, the flashes and the sparks, and reports whether
-  // anything is still in flight so the caller knows to redraw.
+  // Called on every clock tick (~25 Hz): ages the caps, the flashes and the sparks, and reports
+  // whether anything is still in flight at the resolution it is drawn at, so the caller knows to
+  // redraw.
   frame() {
     const now = Date.now();
     // The decays below were tuned per 80 ms tick, which was the clock until the row started drawing
-    // at 25 ms. Scale them by the time that actually passed, or a faster clock would run the swell,
-    // the caps and the flashes three times as fast instead of three times as smoothly. Sparks are
+    // at 40 ms. Scale them by the time that actually passed, or a faster clock would run the swell,
+    // the caps and the flashes twice as fast instead of twice as smoothly. Sparks are
     // already wall-clock (they carry their own startAt and hop), so they need nothing here.
     const elapsed = Math.min(200, now - (this.lastFrame ?? now));
     this.lastFrame = now;
     const k = elapsed / 80;
     let moving = false;
     if (this.pulse > 0) {
+      // Decays, but does not ask for a repaint: the swell is applied in measure(), i.e. on the next
+      // reading, so between readings this value moves no pixel. It used to hold the notify gate open
+      // for ~1.5 s after every hit.
       this.pulse = Math.max(0, this.pulse - 0.055 * k);
-      moving = true;
     }
     for (let c = 0; c < this.caps.length; c++) {
       const floor = heightOf(this.used[c] ?? 1);
       if (this.caps[c] > floor) {
+        const drawn = Math.round(this.caps[c]);
         this.caps[c] = Math.max(floor, this.caps[c] - CAP_SINK * k);
-        moving = true;
+        // At 0.5 px per 80 ms the cap holds one pixel for four ticks: only a tick that changes the
+        // drawn row is worth repainting for.
+        if (Math.round(this.caps[c]) !== drawn) moving = true;
       }
       if (this.flash[c] > 0) {
         this.flash[c] = Math.max(0, this.flash[c] - 0.09 * k);
@@ -219,16 +233,18 @@ export class Sky {
     s.hop = Math.max(150, Math.min(320, this.beat / 2)); // half a beat, once the bass has told us
     s.landCol = to;
     s.x0 = offX + from * PITCH_X;
-    s.y0 = barH - BASE - heightOf(this.used[from]);
+    // A column with no dots has no top: clamp it, or the spark launches from a pixel below the band.
+    s.y0 = barH - BASE - Math.max(0, heightOf(this.used[from]));
     // The apex sits between the two columns, one to `reach` rows above the taller of them, and never
     // at the very top of the band: the burst would just smear along that edge.
     s.mx = Math.round(offX + ((from + to) / 2) * PITCH_X);
     s.my = Math.max(
       PITCH_Y,
-      Math.min(s.y0, barH - BASE - heightOf(this.used[to])) - (1 + Math.round(Math.random() * voice.reach)) * PITCH_Y,
+      Math.min(s.y0, barH - BASE - Math.max(0, heightOf(this.used[to]))) -
+        (1 + Math.round(Math.random() * voice.reach)) * PITCH_Y,
     );
     s.x1 = offX + to * PITCH_X;
-    s.y1 = barH - BASE - heightOf(this.used[to]);
+    s.y1 = barH - BASE - Math.max(0, heightOf(this.used[to]));
     s.color = palette(n, t)(band);
     s.bright = blend(s.color, "#ffffff", 0.35); // the newest event is the brightest thing on screen
   }
@@ -263,9 +279,11 @@ export class Sky {
     const paint = globalThis.window;
     const tone = palette(n, t);
     const out = [];
-    // The lit pixel, the cap and the flash were three elements per column — about 900 at a wide
-    // window. They are gathered into a few shared paths below: one per colour zone for the columns,
-    // because their colour follows the frequency, and one each for the caps and the flash.
+    // The lit pixel, the cap and the flash were three elements per column — a couple of hundred here,
+    // and past the budget at a wide window. They are gathered into a few shared paths below: one per
+    // colour zone for the columns, because their colour follows the frequency, and one each for the
+    // caps and the flash. Everything this function builds is a few dozen integers a tick, which is what
+    // keeps a frame inside the budget the window gives it.
     const bodies = []; // one dashed path per colour zone: the columns of that shade in one path
     const tips = [];
     let caps = null;
@@ -279,7 +297,7 @@ export class Sky {
       const zone = Math.min(ZONES - 1, Math.floor((c / Math.max(1, cols - 1)) * ZONES));
       const body = Math.min(BODY_ZONES - 1, Math.floor((c / Math.max(1, cols - 1)) * BODY_ZONES));
       // One dashed line instead of one quad per dot: the dashes are the dots. Drawn from the column's
-      // own top, and two pixels past the baseline so its length is a whole number of dash periods:
+      // own top, and one pixel past the baseline so its length is a whole number of dash periods:
       // the dasher carries its phase from one subpath to the next, so unequal lengths would walk the
       // dot rows out of line column by column. The tail sits where the fade is already transparent.
       bodies[body] ??= PathBuilder.stroke(DOT).dash_array([DOT, PITCH_Y - DOT]);
@@ -295,8 +313,13 @@ export class Sky {
       }
       if (!live) continue;
       const cap = this.caps[c] ?? 0;
-      if (cap > h + 4) {
-        const capY = baseline - cap - PITCH_Y;
+      // Caps live on the same grid as the dots: `cap` is a float that sinks continuously, so it is
+      // snapped to the row it is nearest. It used to be tested in dot sizes, placed in row pitches
+      // (a row too high, and jumping when it first showed) and drawn at a fractional offset — the
+      // only mark in an integer grid that went soft as it moved.
+      const capRow = Math.round((cap + (PITCH_Y - DOT)) / PITCH_Y);
+      if (capRow > dots) {
+        const capY = baseline - (capRow * PITCH_Y - (PITCH_Y - DOT));
         caps ??= PathBuilder.fill();
         caps.add_polygon(
           [[x - DOT / 2, capY], [x + DOT / 2, capY], [x + DOT / 2, capY + DOT], [x - DOT / 2, capY + DOT]],
@@ -315,9 +338,12 @@ export class Sky {
       }
     }
 
-    // One element per colour zone, not one per column: about eighty painted pieces become eight.
-    // The fade runs over the band rather than each column's own box, so brightness follows absolute
-    // height — a tip is what keeps a short column lit at its top.
+      // One element per colour zone, not one per column: 24 body paths and 8 tip paths stand in for the
+      // whole matrix, so a frame asks the host for a handful of draws instead of one per dot. Every
+      // external of this function is a few dozen integers a tick, which is what keeps it inside the
+      // frame budget the window gives it.
+      // The fade runs over the band rather than each column's own box, so brightness follows absolute
+      // height — a tip is what keeps a short column lit at its top.
     for (let z = 0; z < BODY_ZONES; z += 1) {
       const path = bodies[z];
       if (!path) continue;
@@ -417,8 +443,10 @@ export class Sky {
     }
 
     const band = div().id("spectrum").relative().size_full().children(out);
-    // A paused skyline settles to a dim baseline that breathes on its own: one loop on the
-    // container, not one per pixel, and no redraws for it.
-    return live ? band : band.loop("opacity", { from: 0.45, to: 0.8, period: 3600 });
+    // A paused skyline is static and dim. It used to breathe with `.loop("opacity", …)` — a native
+    // animation, but every frame of it is a repaint of the whole window, and it ran at ~30 fps for as
+    // long as the row sat idle: measured, 73 % of a core with nothing playing against 18 % with the row
+    // hidden. A paused row asks for no frames at all now, and the dim baseline is drawn once.
+    return live ? band : band.opacity(0.6);
   }
 }
