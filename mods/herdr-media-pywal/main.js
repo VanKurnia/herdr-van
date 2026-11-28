@@ -14,14 +14,6 @@
 // what "off" means, and they are restored as paths, not as regenerated colours.
 import { View } from "gpui-kit";
 import * as nfs from "fs/promises";
-// The shell installs a global `window` (the gpui Window object: `window.localStorage`, its dialogs),
-// and that global shadows an import of the same name — `import { window }` yields the object, so
-// calling it throws "not a function". The alias is what makes herdr's presentation signal reachable
-// at all; gpui-kit's Window has no `visible`, only `is_window_active()`, which is focus.
-// The shell installs a global `window` (the gpui Window object: `window.localStorage`, its dialogs),
-// and that global shadows an import of the same name — `import { window } from "herdr"` yields the
-// object, so calling it throws "not a function". This mod no longer asks the window anything (its
-// visibility is not a reason to stop following the music), so the alias is gone with the question.
 import {
   appHome, checking, exec, layout, nextCommand, notify, readTextFile, run, shared, watchFolder,
   writeTextFile,
@@ -125,12 +117,6 @@ export default class MediaPywal extends View {
         await cx.sleep(3000);
       }
     }
-  }
-
-  presenting() {
-    // Not a gate on detection: the window's own visibility is no reason to stop following the
-    // music, which is the whole feature. Detection runs whether or not anything is on screen.
-    return true;
   }
 
   // The watch is the only thing this copy holds. Cancel it on close so the next copy is not
@@ -294,10 +280,9 @@ export default class MediaPywal extends View {
     }
   }
 
-  // Nothing is drawn. The kit has no empty-element API: `render` must return an Element, an Entity
-  // or a string, so an empty string is the one description that draws nothing. A floating block
-  // sizes to its content, so this copy keeps running with no frame over the layout (measured: the
-  // corner under it is the theme background across 92% of its pixels).
+  // Nothing is drawn. `render` must return an element, an entity or a string, and an empty string is
+  // the only description that draws nothing; a floating block sizes to its content, so this copy keeps
+  // running with no frame over the layout.
   render() {
     return "";
   }

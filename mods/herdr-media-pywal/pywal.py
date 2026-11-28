@@ -39,6 +39,7 @@ BASE_THEME = "tokyo-night"
 BASE_WALLPAPER = "tokyo-grid.png"
 THEME_NAME = "pywal"
 PITCH, OFFSET = 20, 10  # the reference grid's spacing and its half-pitch offset
+TINT_CHROMA = 0.055  # backdrop chroma at which the window takes its full tint; below it, less
 
 
 # ---- colour space -----------------------------------------------------------
@@ -109,10 +110,9 @@ def contrast(a, b):
 def clusters(path, k=10, iterations=30, seed=7, side=96):
     """The cover's palette, as k clusters in OKLab.
 
-    The picture is first thumbnailed to `side` px: a 96x96 cover still carries its own palette (the
-    clusters move by a hair), while k-means runs on ~9 k pixels instead of ~58 k, which is the whole
-    difference between 0.65 s and 0.03 s. The seed is fixed so the same cover always yields the same
-    theme — a palette that drifted between runs would repaint the window on every poll.
+    The picture is thumbnailed to `side` px first: a cover carries its own palette at that size, and
+    k-means then runs on ~9 k pixels instead of ~58 k. The seed is fixed so the same cover always
+    yields the same theme.
     """
     img = Image.open(path).convert("RGB")
     img.thumbnail((side, side), Image.LANCZOS)
@@ -182,14 +182,12 @@ def backdrop(cl):
     """The art's backdrop hue and chroma, as the mean of chroma *vectors*.
 
     Averaging hue angles is not averaging colours: a dark blue at 270 and a dark red at 10 average to
-    140, a green neither picture contains. Worse, averaging an empty list is 0 degrees, which is red —
-    and a bright cover (white, pale, high-key) has no cluster below L 0.38 at all, so a white cover
-    painted the window maroon. Averaging (a, b) keeps the wheel honest — opposing hues cancel to a
-    neutral instead of landing on some third colour — and the length of that mean is the chroma the
-    art actually carries, which is what the theme needs to know to stay neutral when the art is.
+    140, a green neither contains, and an empty set of them averages to 0 degrees, which is red. The
+    length of the mean is the chroma the art carries, which is what says how much tint the window
+    should take.
 
     The pool is the dark clusters, since the backdrop is a background; an art with none contributes its
-    darkest third instead of nothing.
+    darkest third instead.
     """
     dark = [c for c in cl if c["L"] < 0.38]
     pool = dark or sorted(cl, key=lambda c: c["L"])[:max(1, len(cl) // 3)]
@@ -214,7 +212,7 @@ def roles(cl):
     hue_done = separate(hue_done, [hue_accent, hue_blocked, hue_working], prefer=1)
     return {
         "hue_dark": hue_dark % 360,
-        "chroma_dark": chroma_dark,
+        "tint": min(1.0, chroma_dark / TINT_CHROMA),
         "accent": accent,
         "hue_accent": hue_accent,
         "hue_blocked": hue_blocked,
@@ -247,11 +245,9 @@ def fitted(lum, chroma, hue, floor, bg):
 def build_theme(r, base):
     need = floors(base)
     hue = r["hue_dark"]
-    # How much tint the art earns, 0 to 1: 1 is the tint this theme always had (a cover measuring ~0.06
-    # of backdrop chroma, like the usual blue-grey one), 0 is neutral. It scales every chroma below that
-    # comes from the backdrop hue, so white or grey art yields a grey window instead of a tinted one,
-    # and the hue stops mattering exactly where it stops meaning anything.
-    tint = min(1.0, max(0.0, r.get("chroma_dark", 0.06) / 0.055))
+    # How much of the backdrop hue the art earns: it scales every chroma taken from that hue, so a white
+    # or grey cover yields a grey window instead of a tinted one.
+    tint = r["tint"]
     accent_l = min(0.80, max(0.62, r["accent"]["L"]))
     accent_c = min(0.16, max(0.10, r["accent"]["C"]))
     bg = as_hex(lch(0.225, 0.025 * tint, hue))
@@ -290,7 +286,7 @@ def build_theme(r, base):
         elif slot == 15:
             ansi.append(as_hex(lch(0.900, 0.030 * tint, hue)))
         else:
-            lowered = slot == 9 or slot == 10 or slot == 11 or slot == 12 or slot == 13 or slot == 14
+            lowered = 9 <= slot <= 14
             ansi.append(as_hex(lch(0.780 if lowered else 0.680, 0.160 if lowered else 0.150, slots[slot % 8])))
     return {
         "background": colors["background"],
@@ -369,9 +365,8 @@ def recolor_model(model, hue, target_hex):
     """Hue-shift and tone-match the wallpaper's *stops*, not its pixels.
 
     The picture is a vertical ramp plus thin grid deltas, so all of its colour sits in a few thousand
-    stop values: converting those instead of 3.7 M pixels is what keeps a song change under a second
-    (the per-pixel version took 4.5 s). The grid's deltas are additive brightness measured off the
-    base wallpaper, and stay as measured — they carry no hue of their own worth moving.
+    stop values, while converting 3.7 M pixels costs seconds. The grid's deltas are additive brightness
+    measured off the base wallpaper and carry no hue of their own, so they stay as measured.
 
     The tone: the last 15% of the ramp is the flat band under the grid's horizon, and that band is
     moved to the theme's background lightness, so the wallpaper *is* the background the theme names
@@ -470,11 +465,8 @@ def main(argv):
     art = paint_wallpaper(recolor_model(model, r["hue_dark"], theme["background"]))
     flat_hex = as_hex(art[height - 40:].reshape(-1, 3).mean(axis=0) / 255.0)
 
-    # The wallpaper is named after its own pixels, not after the cover. The app caches images by name, so
-    # a name that survives a regeneration serves the old picture: naming these after the cover meant that
-    # changing how the theme is derived (or anything else that recolours the same song) left the window on
-    # the picture the previous generation drew. A name that changes with the file cannot go stale, and
-    # retiring the old generation keeps the folder to one picture.
+    # The wallpaper is named after its own pixels: the app caches images by name, so a name that outlives
+    # its content serves the old picture. The cover's own digest stays in the payload for the log.
     digest = hashlib.sha1(cover.read_bytes()).hexdigest()[:12]
     pixels = hashlib.sha1(art.round().astype(np.uint8).tobytes()).hexdigest()[:12]
     wall_path = home / "backgrounds" / f"pywal-{pixels}.png"
