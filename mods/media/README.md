@@ -1,8 +1,9 @@
 # Now playing
 
 The bottom row of the sidebar: cover art, title and artist of whatever plays on
-this machine, with the clock on the title line and previous / play-pause / next on
-the artist line, over a small live spectrum. It reads the Windows media session,
+this machine, over a small live spectrum. The elapsed time sits at the right end
+of the sidebar footer, and turns into previous / play-pause / next while the
+pointer is on it. It reads the Windows media session,
 so it works with any player that reports to it — Spotify, browsers, the packaged
 music apps — and shows `Nothing playing` when none does.
 
@@ -207,17 +208,24 @@ and `helper.lock` arriving in the same batch never trigger a re-read.
 
 ### The clock and the transport
 
-The title line ends with `elapsed / total`, and the artist line ends with
-previous, play/pause and next. The buttons are faded out until the pointer is on
-the row: they keep their place, so nothing shifts when they appear, and the fade
-is the row's own `on_hover` with a 120 ms native transition. Both come from data
-the helper already publishes:
+The row draws neither: both live in the sidebar footer (`herdr-van/chrome.js`), which is a bar
+shared with the prefix badge and the settings gear, and which cannot read this mod's payload. The mod
+publishes what that bar draws — `pos`, `dur`, `playing`, `session`, `stale` — as `shared("media.now")`,
+and the footer takes it from there.
+
+One slot at the right end, 78 px wide, holding two faces that never coexist: the
+elapsed time while the pointer is away, and previous / play-pause / next while it is on the slot. The
+slot is `justify_end()`, so the time's right edge and the last button's right edge are the same pixel
+— the time does not float in the middle of the space the buttons need — and its width is exactly
+three 26 px buttons, so swapping faces moves nothing else in the bar. The hover is the slot's own
+`on_hover`, which re-renders this part; no animation, nothing to keep in sync.
+
+Both come from data the helper already publishes:
 `pos` and `dur` (seconds) are read from the session's timeline on every poll. No
 duration means the player has no timeline, so the clock is left out rather than
 shown frozen; a duration with no position shows the length alone. A position that
 lags is counted from the moment its sample was read, and re-anchors on every new
-body. A silent passage stops the bars, and with them the redraws that would
-advance the clock, so it also ticks on a 1 s timer.
+body.
 
 A click is written to `cmd` as `{"n": <epoch ms>, "do": "prev"|"toggle"|"next"}`
 and the helper polls that file every 150 ms, applies the click to the current

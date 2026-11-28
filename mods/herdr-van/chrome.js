@@ -3,6 +3,10 @@ import { h_flex, v_flex } from "gpui-base";
 import { theme, run, props, window, updates, exec, readTextFile, watchFolder, appHome, shared, setShared, checking } from "herdr";
 import { claimSidebarHover, findBlock, narrow, onSidebar, toggleSidebar } from "./lib.js";
 
+// The footer's transport slot: three 26 px buttons wide, and the same width when it shows the clock, so
+// swapping between the two faces moves nothing else in the row.
+const TRANSPORT_W = 78;
+
 // 1:23, or 1:02:03 past the hour: the footer has room for the elapsed time only.
 const clock = (seconds) => {
   const at = Math.max(0, Math.round(seconds || 0));
@@ -20,6 +24,10 @@ const clock = (seconds) => {
 
 export default class Chrome {
   init(_props, cx) {
+    // Whether the pointer is on the transport slot. The footer shows the elapsed time there while the
+    // pointer is away and the prev / play-pause / next buttons while it is on it: one slot, two faces,
+    // so the buttons cost no width when they are not wanted.
+    this.transportHover = false;
     // Nothing can be waiting for a prefix key at start: a crash mid-prefix
     // leaves the flag set, and the badge would stay lit forever.
     if (props()?.part === "footer") {
@@ -106,11 +114,19 @@ export default class Chrome {
       const now = shared("media.now");
       const playing = mediaOn && now?.session && !now.stale;
       const transport = playing
-        ? h_flex().id("media-transport").flex_none().items_center().gap(0)
-          .child(div().pr(4).text_size(10).text_color(t.muted).child(clock(now.pos)))
-          .child(this.button("media-prev", svg("mods/media/icons/prev.svg").size(11), () => run("media.prev")))
-          .child(this.button("media-toggle", svg(`mods/media/icons/${now.playing ? "pause" : "play"}.svg`).size(11), () => run("media.toggle")))
-          .child(this.button("media-next", svg("mods/media/icons/next.svg").size(11), () => run("media.next")))
+        ? h_flex().id("media-transport").w(TRANSPORT_W).h(26).flex_none().items_center().justify_end().gap(0)
+          // The whole slot is the hover target, clock included: moving onto the time is what reveals the
+          // buttons, and leaving it is what brings the time back.
+          .on_hover((on, cx) => {
+            if (on === this.transportHover) return;
+            this.transportHover = on;
+            cx.notify();
+          })
+          .when(!this.transportHover, el => el.child(div().text_size(10).text_color(t.muted).child(clock(now.pos))))
+          .when(this.transportHover, el => el
+            .child(this.button("media-prev", svg("mods/media/icons/prev.svg").size(11), () => run("media.prev")))
+            .child(this.button("media-toggle", svg(`mods/media/icons/${now.playing ? "pause" : "play"}.svg`).size(11), () => run("media.toggle")))
+            .child(this.button("media-next", svg("mods/media/icons/next.svg").size(11), () => run("media.next"))))
         : null;
       const nowPlaying = h_flex().id("media-toggle").size(28).flex_none().flex().items_center().justify_center().rounded(8)
         .text_color(mediaOn ? t.accent : t.muted).cursor_pointer()
@@ -135,7 +151,9 @@ export default class Chrome {
           .when(!collapsed, el => el.child(nowPlaying))
           .child(gear)
           .child(div().flex_1())
-          // One slot at the right end: the prefix badge while a key is expected, the transport otherwise.
+          // One slot at the right end, and its contents hug that end: the clock's right edge and the last
+      // button's right edge are the same pixel, so the time does not float in the middle of the space
+      // the buttons need. The three buttons fill the slot exactly (3 x 26 px).
           .when(armed && !collapsed, el => el.child(badge))
           .when(Boolean(transport) && !armed && !collapsed, el => el.child(transport)));
     }
