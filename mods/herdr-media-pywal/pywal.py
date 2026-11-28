@@ -15,6 +15,11 @@ cluster becomes the accent; the lightness and chroma come from a theme known to 
 lifted per role until they meet that theme's own contrast. Readability is therefore never worse
 than the base theme, whatever the picture.
 
+The backdrop is the one place the art sets the amount of colour as well as its hue: a white cover
+measures almost no chroma, so the window stays grey, and the tint scales up with the art's own. Hue
+is averaged as a chroma vector, never as an angle — angles average to colours the picture never had,
+and an empty set of them averages to red.
+
 Hue slots the art does not supply (a green for `done`, a magenta for the terminal) are borrowed:
 inventing a hue a picture never shows is worse than keeping one that reads correctly.
 """
@@ -173,11 +178,30 @@ def separate(hue, taken, minimum=28.0, prefer=-1):
     return hue
 
 
+def backdrop(cl):
+    """The art's backdrop hue and chroma, as the mean of chroma *vectors*.
+
+    Averaging hue angles is not averaging colours: a dark blue at 270 and a dark red at 10 average to
+    140, a green neither picture contains. Worse, averaging an empty list is 0 degrees, which is red —
+    and a bright cover (white, pale, high-key) has no cluster below L 0.38 at all, so a white cover
+    painted the window maroon. Averaging (a, b) keeps the wheel honest — opposing hues cancel to a
+    neutral instead of landing on some third colour — and the length of that mean is the chroma the
+    art actually carries, which is what the theme needs to know to stay neutral when the art is.
+
+    The pool is the dark clusters, since the backdrop is a background; an art with none contributes its
+    darkest third instead of nothing.
+    """
+    dark = [c for c in cl if c["L"] < 0.38]
+    pool = dark or sorted(cl, key=lambda c: c["L"])[:max(1, len(cl) // 3)]
+    weight = sum(c["share"] for c in pool) or 1.0
+    a = sum(c["share"] * c["C"] * math.cos(math.radians(c["hue"])) for c in pool) / weight
+    b = sum(c["share"] * c["C"] * math.sin(math.radians(c["hue"])) for c in pool) / weight
+    return math.degrees(math.atan2(b, a)) % 360, math.hypot(a, b)
+
+
 def roles(cl):
     """Which cluster each role's hue comes from, kept apart so no two roles paint the same colour."""
-    dark = [c for c in cl if c["L"] < 0.38]
-    weight = sum(c["share"] * max(c["C"], 0.01) for c in dark) or 1.0
-    hue_dark = sum(c["hue"] * c["share"] * max(c["C"], 0.01) for c in dark) / weight
+    hue_dark, chroma_dark = backdrop(cl)
     mids = [c for c in cl if 0.45 < c["L"] < 0.9 and c["C"] > 0.05]
     accent = max(mids, key=lambda c: c["share"] * c["C"]) if mids else max(cl, key=lambda c: c["C"])
 
@@ -190,6 +214,7 @@ def roles(cl):
     hue_done = separate(hue_done, [hue_accent, hue_blocked, hue_working], prefer=1)
     return {
         "hue_dark": hue_dark % 360,
+        "chroma_dark": chroma_dark,
         "accent": accent,
         "hue_accent": hue_accent,
         "hue_blocked": hue_blocked,
@@ -222,21 +247,26 @@ def fitted(lum, chroma, hue, floor, bg):
 def build_theme(r, base):
     need = floors(base)
     hue = r["hue_dark"]
+    # How much tint the art earns, 0 to 1: 1 is the tint this theme always had (a cover measuring ~0.06
+    # of backdrop chroma, like the usual blue-grey one), 0 is neutral. It scales every chroma below that
+    # comes from the backdrop hue, so white or grey art yields a grey window instead of a tinted one,
+    # and the hue stops mattering exactly where it stops meaning anything.
+    tint = min(1.0, max(0.0, r.get("chroma_dark", 0.06) / 0.055))
     accent_l = min(0.80, max(0.62, r["accent"]["L"]))
     accent_c = min(0.16, max(0.10, r["accent"]["C"]))
-    bg = as_hex(lch(0.225, 0.025, hue))
+    bg = as_hex(lch(0.225, 0.025 * tint, hue))
     colors = {
         "background": bg,
-        "surface": as_hex(lch(0.205, 0.020, hue)),
-        "popover": as_hex(lch(0.205, 0.020, hue)),
-        "raised": as_hex(lch(0.265, 0.030, hue)),
-        "hover": as_hex(lch(0.265, 0.030, hue)),
-        "border": as_hex(lch(0.265, 0.030, hue)),
-        "input": as_hex(lch(0.320, 0.035, hue)),
-        "foreground": fitted(0.850, 0.055, hue, need["foreground"], bg),
-        "muted": fitted(0.560, 0.065, hue, need["muted"], bg),
+        "surface": as_hex(lch(0.205, 0.020 * tint, hue)),
+        "popover": as_hex(lch(0.205, 0.020 * tint, hue)),
+        "raised": as_hex(lch(0.265, 0.030 * tint, hue)),
+        "hover": as_hex(lch(0.265, 0.030 * tint, hue)),
+        "border": as_hex(lch(0.265, 0.030 * tint, hue)),
+        "input": as_hex(lch(0.320, 0.035 * tint, hue)),
+        "foreground": fitted(0.850, 0.055 * tint, hue, need["foreground"], bg),
+        "muted": fitted(0.560, 0.065 * tint, hue, need["muted"], bg),
         "accent": fitted(accent_l, accent_c, r["hue_accent"], need["accent"], bg),
-        "selection": as_hex(lch(0.320, 0.060, r["hue_accent"])),
+        "selection": as_hex(lch(0.320, 0.060 * tint, r["hue_accent"])),
         "working": fitted(0.780, 0.135, r["hue_working"], need["working"], bg),
         "blocked": fitted(0.660, 0.170, r["hue_blocked"], need["blocked"], bg),
         "done": fitted(0.760, 0.120, r["hue_done"], need["done"], bg),
@@ -252,13 +282,13 @@ def build_theme(r, base):
     ansi = []
     for slot in range(16):
         if slot == 0:
-            ansi.append(as_hex(lch(0.180, 0.020, hue)))
+            ansi.append(as_hex(lch(0.180, 0.020 * tint, hue)))
         elif slot == 7:
-            ansi.append(as_hex(lch(0.780, 0.030, hue)))
+            ansi.append(as_hex(lch(0.780, 0.030 * tint, hue)))
         elif slot == 8:
-            ansi.append(as_hex(lch(0.330, 0.050, hue)))
+            ansi.append(as_hex(lch(0.330, 0.050 * tint, hue)))
         elif slot == 15:
-            ansi.append(as_hex(lch(0.900, 0.030, hue)))
+            ansi.append(as_hex(lch(0.900, 0.030 * tint, hue)))
         else:
             lowered = slot == 9 or slot == 10 or slot == 11 or slot == 12 or slot == 13 or slot == 14
             ansi.append(as_hex(lch(0.780 if lowered else 0.680, 0.160 if lowered else 0.150, slots[slot % 8])))

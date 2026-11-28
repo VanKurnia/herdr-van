@@ -47,6 +47,13 @@ cluster becomes the accent; lightness and chroma come from `tokyo-night`, then e
 until it clears the contrast `tokyo-night` already reaches. An adaptive theme can therefore never be
 harder to read than the one it replaces.
 
+The backdrop is the exception, and it is measured rather than imposed: the theme's background takes
+its hue *and* how much chroma the art has, so a white or grey cover gives a grey window and a blue one
+gives a blue one. That hue is averaged as a chroma vector, never as an angle: angles average to
+colours the picture never had (a dark blue at 270° and a dark red at 10° average to a green 140°),
+and an empty set of them averages to 0°, which is red — a bright cover with no dark cluster used to
+paint the whole window maroon.
+
 Statuses keep their meaning rather than following whatever the picture does — `blocked` red,
 `working` amber, `done` green — taken from the art when its palette has those hues, nudged apart
 (≥ 28°) when it does not, and borrowed when the art has none (a cover with no green still needs a
