@@ -61,7 +61,12 @@
         {
           "id": "media",
           "type": "block",
-          "content": { "mod": "media", "props": { "block": "media" } },
+          "content": {
+            "mod": "media",
+            "props": {
+              "block": "media"
+            }
+          },
           "size": {
             "px": 268
           }
@@ -148,7 +153,7 @@
     }
   ],
   "background": {
-    "image": "backgrounds/tokyo-grid.png",
+    "image": "backgrounds/pywal-65cc199379aa.png",
     "fit": "cover"
   },
   "theme": "tokyo-night",
@@ -160,13 +165,20 @@
     2
   ],
   "terminal_opacity": 0,
-  "floating": [
-    { "id": "pywal", "content": { "mod": "herdr-media-pywal" }, "edge": "bottom", "align": "end" }
-  ],
   "divider": {
     "width": 1,
     "color": "border"
   },
+  "floating": [
+    {
+      "id": "pywal",
+      "content": {
+        "mod": "herdr-media-pywal"
+      },
+      "edge": "bottom",
+      "align": "end"
+    }
+  ],
   "titlebar": "none",
   "traffic_lights": [
     12,
