@@ -34,6 +34,9 @@ const PAYLOAD = /(state\.json|cover-[^/\\]+\.png)$/i;
 const home = () => appHome();
 const statePath = () => `${home()}/${STATE}`;
 const dataDir = () => `${home()}/data/herdr-van/herdr-media-pywal`;
+// Other apps follow the colours through this file — pi's artwork-theme extension does. It is the one
+// place that says whether the window is painted from a cover, and with which one.
+const nowPath = () => `${home()}/data/herdr-media-pywal/now.json`;
 const scriptPath = () => `${home()}/mods/herdr-media-pywal/pywal.py`;
 const themePath = () => `${home()}/themes/${THEME}.json`;
 
@@ -229,6 +232,12 @@ export default class MediaPywal extends View {
       await this.paint(cx, result);
       this.applied = cover;
       this.problem = null;
+      await this.publish(true, {
+        theme: result.theme,
+        wallpaper: result.wallpaper,
+        cover,
+        title: typeof state?.title === "string" ? state.title : "",
+      });
       await this.log(`applied ${result.digest ?? cover} (${state?.title ?? ""})`);
     } catch (error) {
       this.problem = String(error?.message ?? error);
@@ -239,11 +248,14 @@ export default class MediaPywal extends View {
   }
 
   async generate(cx, cover, state) {
+    // `--write-pi-theme` colours pi from the same palette: pi watches the themes folder of the theme
+    // it has active, so writing that file is all it takes — no extension, no reload.
     const args = [
       scriptPath(),
       "--cover", `${home()}/${cover}`,
       "--app-home", home(),
       "--data-dir", dataDir(),
+      "--write-pi-theme",
       "--title", typeof state?.title === "string" ? state.title : "",
     ];
     const out = await exec("python", args, { timeout: 120000 });
@@ -269,9 +281,41 @@ export default class MediaPywal extends View {
     if (!this.touched) return; // never changed it, so there is nothing to put back
     run("app.theme", { name: BASE_THEME });
     await this.setBackground(BASE_WALLPAPER);
+    await this.restorePiTheme();
     this.touched = false;
     this.applied = null;
+    await this.publish(false, { theme: BASE_THEME });
     await this.log(`reverted (${why})`);
+  }
+
+  // pi wears a custom theme of its own (`artwork`), so putting it back means mapping the base theme
+  // onto that file again — not calling into pi: while the file is the active theme, pi reloads it.
+  // Same shape of palette, same mapping; only the source differs.
+  async restorePiTheme() {
+    try {
+      await exec("python", [scriptPath(), "--base", "--app-home", home(), "--write-pi-theme"], {
+        timeout: 60000,
+      });
+    } catch (error) {
+      await this.log(`pi theme restore failed: ${error?.message ?? error}`);
+    }
+  }
+
+  // The state other apps read: `active` and what is painted. Written only when it changes, so a reader
+  // polling the file sees one write per cover rather than one per poll — and the timestamp is added
+  // after that comparison, or nothing would ever match.
+  async publish(active, extra = {}) {
+    const body = { active, v: 1, ...extra };
+    const key = JSON.stringify(body);
+    if (key === this.published) return;
+    this.published = key;
+    const text = `${JSON.stringify({ ...body, at: new Date().toISOString() }, null, 2)}\n`;
+    try {
+      await nfs.mkdir(`${home()}/data/herdr-media-pywal`, { recursive: true });
+      await nfs.writeFile(nowPath(), text, "utf8");
+    } catch (error) {
+      await this.log(`cannot write now.json: ${error?.message ?? error}`);
+    }
   }
 
   async setBackground(path) {

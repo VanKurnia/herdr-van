@@ -31,6 +31,7 @@ import argparse
 import hashlib
 import json
 import math
+import os
 import sys
 from pathlib import Path
 
@@ -452,6 +453,154 @@ def recolor_model(model, hue, target_hex):
                 flat=np.clip(flat_colour, 0, 255))
 
 
+# ---- the pi theme -----------------------------------------------------------
+#
+# pi (the coding agent) has its own theme system: a JSON document of interface roles, stricter than
+# herdr's (an unknown or missing token is a rejected theme). Mapping the same palette onto it here,
+# in the pass that already builds herdr's theme, is what lets one cover colour both apps — and it is
+# why pi needs no extension: while the active theme is a custom one, pi watches its themes folder and
+# reloads the file when it changes (`startThemeWatcher` in pi's theme.js).
+
+PI_THEME_NAME = "artwork"
+
+
+def rgb_of(value):
+    value = str(value or "").lstrip("#")
+    if len(value) == 3:
+        value = "".join(c * 2 for c in value)
+    if len(value) != 6:
+        return None
+    try:
+        return tuple(int(value[i:i + 2], 16) for i in (0, 2, 4))
+    except ValueError:
+        return None
+
+
+def hex_of(rgb):
+    return "#" + "".join(f"{max(0, min(255, round(v))):02x}" for v in rgb)
+
+
+def mix(a, b, t):
+    """`a` moved `t` of the way toward `b`, or `a` when either is not a colour."""
+    start, end = rgb_of(a), rgb_of(b)
+    if start is None or end is None:
+        return a
+    return hex_of(tuple(s + (e - s) * t for s, e in zip(start, end)))
+
+
+def pi_theme(palette):
+    """pi's theme document for one herdr palette, key for key with the themes pi ships.
+
+    Colour roles come straight from the palette — herdr already lifted each of them until it clears
+    the contrast the base theme reaches, so nothing here has to measure anything. The roles the
+    palette has no slot for (a deeper accent, the tinted tool panels) are mixed from it, which is the
+    only place that has to know both colour systems. `palette` may be herdr's generated theme or the
+    base one: they share a shape, so the same mapping covers "follow the artwork" and "put it back".
+    """
+    c = palette.get("colors") or {}
+    ansi = palette.get("ansi") or []
+
+    def slot(index, fallback):
+        return ansi[index] if len(ansi) > index else fallback
+
+    bg = c.get("background") or palette.get("background") or "#16161e"
+    foreground = c.get("foreground") or palette.get("foreground") or "#c0caf5"
+    accent = c.get("accent") or "#7aa2f7"
+    surface = c.get("surface") or mix(bg, foreground, 0.04)
+    muted = c.get("muted") or mix(foreground, bg, 0.45)
+    dim = c.get("dim") or mix(foreground, bg, 0.65)
+    border = c.get("border") or mix(bg, foreground, 0.18)
+    success = c.get("done") or "#9ece6a"
+    error = c.get("blocked") or "#f7768e"
+    warning = c.get("working") or "#e0af68"
+    selection = c.get("selection") or palette.get("selection") or mix(bg, accent, 0.28)
+
+    darker = mix(bg, "#000000", 0.45)
+    bright = mix(foreground, "#ffffff", 0.35)
+    accent_deep = mix(accent, bg, 0.42)
+    cyan = slot(14, slot(6, accent))
+    teal = slot(6, cyan)
+    purple = slot(5, accent)
+    orange = slot(9, slot(3, warning))
+    blue = slot(12, slot(4, cyan))
+    input_bg = mix(bg, foreground, 0.06)
+
+    colors = {
+        "accent": accent,
+        "border": border,
+        "borderAccent": accent,
+        "borderMuted": darker,
+        "success": success,
+        "error": error,
+        "warning": warning,
+        "muted": muted,
+        "dim": dim,
+        "text": foreground,
+        "thinkingText": muted,
+        "selectedBg": selection,
+        "scrollbarTrack": darker,
+        "scrollbarThumb": border,
+        "searchMatchBg": accent_deep,
+        "searchMatchText": bright,
+        "userMessageBg": surface,
+        "userMessageText": foreground,
+        "customMessageBg": input_bg,
+        "customMessageText": foreground,
+        "customMessageLabel": accent,
+        "toolPendingBg": input_bg,
+        "toolSuccessBg": mix(surface, success, 0.14),
+        "toolErrorBg": mix(surface, error, 0.16),
+        "toolTitle": bright,
+        "toolOutput": muted,
+        "mdHeading": accent,
+        "mdLink": cyan,
+        "mdLinkUrl": dim,
+        "mdCode": teal,
+        "mdCodeBlock": foreground,
+        "mdCodeBlockBorder": border,
+        "mdQuote": muted,
+        "mdQuoteBorder": accent_deep,
+        "mdHr": border,
+        "mdListBullet": cyan,
+        "toolDiffAdded": success,
+        "toolDiffRemoved": error,
+        "toolDiffContext": dim,
+        "syntaxComment": dim,
+        "syntaxKeyword": purple,
+        "syntaxFunction": accent,
+        "syntaxVariable": bright,
+        "syntaxString": success,
+        "syntaxNumber": orange,
+        "syntaxType": cyan,
+        "syntaxOperator": blue,
+        "syntaxPunctuation": muted,
+        "thinkingOff": darker,
+        "thinkingMinimal": dim,
+        "thinkingLow": accent_deep,
+        "thinkingMedium": accent,
+        "thinkingHigh": cyan,
+        "thinkingXhigh": purple,
+        "thinkingMax": warning,
+        "bashMode": success,
+    }
+    return {
+        "$schema": "https://pi.dev/schemas/theme.schema.json",
+        "name": PI_THEME_NAME,
+        "appearance": "dark",
+        "colors": colors,
+        "export": {"pageBg": darker, "cardBg": bg, "infoBg": selection},
+    }
+
+
+def write_pi_theme(palette, explicit_dir=None):
+    """`<pi agent dir>/themes/artwork.json` — the file pi reloads while it is the active theme."""
+    raw = explicit_dir or os.environ.get("PI_CODING_AGENT_DIR") or (Path.home() / ".pi" / "agent")
+    target = Path(raw).expanduser() / "themes" / f"{PI_THEME_NAME}.json"
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(json.dumps(pi_theme(palette), indent=2) + "\n", encoding="utf-8")
+    return target
+
+
 # ---- entry ------------------------------------------------------------------
 
 
@@ -486,14 +635,34 @@ def cached_model(ref_path, data_dir):
 
 def main(argv):
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("--cover", required=True, help="artwork to read")
+    ap.add_argument("--cover", help="artwork to read")
     ap.add_argument("--app-home", required=True)
     ap.add_argument("--size", default="2560x1440", help="wallpaper size, WxH")
     ap.add_argument("--data-dir", help="where the cached fit lives; default beside the app home")
     ap.add_argument("--title", default="", help="what to call the track in the report")
+    ap.add_argument("--write-pi-theme", action="store_true",
+                    help="also colour pi: <pi agent dir>/themes/artwork.json")
+    ap.add_argument("--pi-agent-dir", help="pi's agent folder; default PI_CODING_AGENT_DIR or ~/.pi/agent")
+    ap.add_argument("--base", action="store_true",
+                    help="map the base theme instead of a cover and write nothing else (put pi back)")
     args = ap.parse_args(argv)
 
     home = Path(args.app_home)
+    base_path = home / "themes" / f"{BASE_THEME}.json"
+    base = json.loads(base_path.read_text(encoding="utf-8")) if base_path.exists() else None
+
+    # The restore path: no cover is read, and only pi has to hear about it.
+    if args.base:
+        if base is None:
+            print(json.dumps({"ok": False, "error": f"no base theme at {base_path}"}))
+            return 1
+        target = write_pi_theme(base, args.pi_agent_dir) if args.write_pi_theme else None
+        print(json.dumps({"ok": True, "base": True, "pi_theme": str(target) if target else None}))
+        return 0
+
+    if not args.cover:
+        print(json.dumps({"ok": False, "error": "--cover is required unless --base is given"}))
+        return 1
     cover = Path(args.cover)
     if not cover.exists():
         print(json.dumps({"ok": False, "error": f"no cover at {cover}"}))
@@ -503,13 +672,12 @@ def main(argv):
         print(json.dumps({"ok": False, "error": f"no base wallpaper at {ref_path}"}))
         return 1
 
-    base_path = home / "themes" / f"{BASE_THEME}.json"
-    base = json.loads(base_path.read_text(encoding="utf-8")) if base_path.exists() else None
-
     # The art, and the roles its clusters take.
     cl = clusters(cover)
     r = roles(cl)
     theme = build_theme(r, base)
+    # One palette, two windows: pi reads the colours herdr's theme just got, mapped onto pi's roles.
+    pi_target = write_pi_theme(theme, args.pi_agent_dir) if args.write_pi_theme else None
 
     # The wallpaper: the base's grid, re-hued, then toned so its flat band is the theme background.
     width, height = (int(v) for v in args.size.lower().split("x"))
@@ -553,6 +721,7 @@ def main(argv):
         "roles": report(theme, base),
         "flat": flat_hex,
         "background": theme["background"],
+        "pi_theme": str(pi_target) if pi_target else None,
     }))
     return 0
 
