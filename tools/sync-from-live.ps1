@@ -33,8 +33,9 @@ function Copy-Real($src, $dst) {
   Copy-Item -Path $src -Destination $dst -Force
 }
 
-# Mods
-foreach ($m in @('herdr-van', 'herdr-tui-prefix', 'herdr-filechanges', 'media')) {
+# Mods. This list is the repo's contents, not "every mod in the home": the layout publishes these
+# four, and the personal ones (neo-*, quota, ...) stay behind.
+foreach ($m in @('herdr-van', 'herdr-tui-prefix', 'herdr-filechanges', 'media', 'herdr-media-pywal')) {
   $src = Join-Path $HerdrHome "mods\$m"
   if (!(Test-Path $src)) { continue }
   Get-ChildItem $src -Recurse -File | ForEach-Object {
@@ -48,6 +49,19 @@ foreach ($m in @('herdr-van', 'herdr-tui-prefix', 'herdr-filechanges', 'media'))
 foreach ($f in @('layouts\herdr-van.json', 'themes\tokyo-night.json', 'backgrounds\tokyo-grid.png', 'custom-icons\pi.svg', 'programs.json')) {
   $src = Join-Path $HerdrHome $f
   if (Test-Path $src) { Copy-Real $src (Join-Path $repo $f) }
+}
+
+# The pywal mod rewrites the layout's background to a wallpaper generated on this machine, named
+# after its own pixels and never committed. Synced as-is, the repo ships a layout pointing at a file
+# nobody else has, so the copy always names the base backdrop instead.
+$layout = Join-Path $repo 'layouts\herdr-van.json'
+if (Test-Path $layout) {
+  $text = [IO.File]::ReadAllText($layout)
+  $base = [regex]::Replace($text, '"image"\s*:\s*"backgrounds/pywal-[^"]*"', '"image": "backgrounds/tokyo-grid.png"')
+  if ($base -ne $text) {
+    [IO.File]::WriteAllText($layout, $base)
+    Write-Host 'layout background reset to the base wallpaper'
+  }
 }
 
 Write-Host "synced from $HerdrHome"

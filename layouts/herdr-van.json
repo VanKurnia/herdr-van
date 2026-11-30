@@ -153,7 +153,7 @@
     }
   ],
   "background": {
-    "image": "backgrounds/pywal-65cc199379aa.png",
+    "image": "backgrounds/tokyo-grid.png",
     "fit": "cover"
   },
   "theme": "tokyo-night",

@@ -143,10 +143,23 @@ export default class MediaPywal extends View {
   // check passing). A trace on disk is the difference between a diagnosis and a guess.
   log(line) {
     const file = `${dataDir()}/log.txt`;
-    this.lines = [...(this.lines ?? []), `${new Date().toISOString().slice(0, 19)} ${line}`].slice(-200);
-    this.chain = (this.chain ?? Promise.resolve()).then(() =>
-      nfs.writeFile(file, `${this.lines.join("\n")}\n`, "utf8").catch(() => {}),
-    );
+    const stamp = new Date().toISOString().slice(0, 19);
+    const lines = this.lines ?? [];
+    // A condition that persists — an unreadable state.json, say — is asked about every five seconds,
+    // and appending it each time would push the one line that explains it out of a 200-line log. A
+    // repeat replaces the line before it instead.
+    if (lines.length && lines[lines.length - 1].slice(20) === line) lines[lines.length - 1] = `${stamp} ${line}`;
+    else lines.push(`${stamp} ${line}`);
+    this.lines = lines.slice(-200);
+    this.chain = (this.chain ?? Promise.resolve()).then(async () => {
+      // The folder exists only after pywal.py has cached its fit into it, and writeFile never makes
+      // one: without this the first generation's failure — the line worth having — is the one lost
+      // to the catch, which is how this mod has twice looked healthy while doing nothing.
+      try {
+        await nfs.mkdir(dataDir(), { recursive: true });
+        await nfs.writeFile(file, `${this.lines.join("\n")}\n`, "utf8");
+      } catch {}
+    });
     return this.chain;
   }
 
@@ -168,7 +181,9 @@ export default class MediaPywal extends View {
     try {
       text = await readTextFile(statePath());
     } catch (error) {
-      console.log(`herdr-media-pywal: reading state.json failed: ${error?.message ?? error}`);
+      // console.log goes somewhere the person cannot look, and this is the failure that leaves the
+      // window stuck: an unreadable state.json means the colours are neither applied nor reverted.
+      await this.log(`reading state.json failed: ${error?.message ?? error}`);
       return;
     }
     if (!text) {
@@ -179,7 +194,7 @@ export default class MediaPywal extends View {
     try {
       state = JSON.parse(text);
     } catch {
-      console.log("herdr-media-pywal: state.json is not JSON; leaving the colours alone");
+      await this.log("state.json is not JSON; leaving the colours alone");
       return;
     }
     const cover = typeof state?.cover === "string" ? state.cover : "";
@@ -256,7 +271,7 @@ export default class MediaPywal extends View {
     await this.setBackground(BASE_WALLPAPER);
     this.touched = false;
     this.applied = null;
-    console.log(`herdr-media-pywal: reverted (${why})`);
+    await this.log(`reverted (${why})`);
   }
 
   async setBackground(path) {
@@ -267,7 +282,7 @@ export default class MediaPywal extends View {
     try {
       text = await readTextFile(file);
     } catch (error) {
-      console.log(`herdr-media-pywal: cannot read ${file}: ${error?.message ?? error}`);
+      await this.log(`cannot read ${file}: ${error?.message ?? error}`);
       return;
     }
     if (!text) return;
@@ -276,7 +291,7 @@ export default class MediaPywal extends View {
     try {
       await writeTextFile(file, next, text);
     } catch (error) {
-      console.log(`herdr-media-pywal: cannot write ${file}: ${error?.message ?? error}`);
+      await this.log(`cannot write ${file}: ${error?.message ?? error}`);
     }
   }
 

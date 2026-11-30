@@ -31,12 +31,18 @@ import argparse
 import hashlib
 import json
 import math
-import shutil
 import sys
 from pathlib import Path
 
-import numpy as np
-from PIL import Image
+# numpy and Pillow are not importable from every interpreter this can be started with (the scoop
+# python's own build is newer than the wheels installed for it), and the media mod already keeps a
+# working copy of both in its vendor folder: put that ahead of site-packages before importing them.
+VENDOR = Path(__file__).resolve().parents[1] / "media" / "vendor"
+if VENDOR.is_dir() and str(VENDOR) not in sys.path:
+    sys.path.insert(0, str(VENDOR))
+
+import numpy as np  # noqa: E402
+from PIL import Image  # noqa: E402
 
 BASE_THEME = "tokyo-night"
 BASE_WALLPAPER = "tokyo-grid.png"
