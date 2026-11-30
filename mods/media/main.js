@@ -44,7 +44,7 @@ const REASON = {
   "helper not responding": "helper not responding",
 };
 const PIP =
-  'python -m pip install --target "%USERPROFILE%\\.config\\herdr-app\\mods\\media\\vendor" winrt-runtime winrt-Windows.Media.Control winrt-Windows.Storage.Streams winrt-Windows.Foundation winrt-Windows.Storage soundcard numpy Pillow';
+  'pwsh -File tools/sync-from-live.ps1   (or: python -m pip install --target "%USERPROFILE%\\.config\\herdr-app\\vendor" -r "%USERPROFILE%\\.config\\herdr-app\\mods\\media\\requirements.txt")';
 
 // herdr's layout() is an untyped tree: find this copy's own block, by the id the
 // layout passes in props, so it can tell when it has been hidden.

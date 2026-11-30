@@ -28,10 +28,13 @@ if (-not $python) {
 
 # The mod's dependencies are installed into vendor/, not committed (see the mod's
 # README). pythonw has no console streams to read a result from, so the probe runs
-# on python.exe and only its exit code is used.
+# on python.exe and only its exit code is used. Both vendor folders are asked, in the
+# order helper.py asks: the shared one at the home root, then this mod's own.
 $probe = (Get-Command python.exe -ErrorAction SilentlyContinue).Source
 if ($probe) {
-  $snippet = "import sys; sys.path.insert(0, r'$(Join-Path $ModDir 'vendor')'); import winrt.windows.media.control, soundcard, numpy"
+  $shared = Join-Path $AppHome 'vendor'
+  $own = Join-Path $ModDir 'vendor'
+  $snippet = "import sys, os; sys.path[:0] = [p for p in (r'$shared', r'$own') if os.path.isdir(p)]; import winrt.windows.media.control, soundcard, numpy"
   $ErrorActionPreference = 'SilentlyContinue'  # the probe reports through its exit code
   & $probe -c $snippet 2>&1 | Out-Null
   $depsMissing = $LASTEXITCODE -ne 0

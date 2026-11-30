@@ -9,15 +9,25 @@ music apps — and shows `Nothing playing` when none does.
 
 ## Setup
 
-Two dependencies, installed **into this folder** (not system-wide). `vendor/` is
-deliberately not committed: it is ~55 MB, of which ~52 MB is numpy and its
-OpenBLAS DLL.
+The dependencies are installed into one shared `vendor/` at the home root
+(`~/.config/herdr-app/vendor`), not into this folder: every Python entry point (`helper.py`, the
+pywal mod's script) puts it on `sys.path` first. `requirements.txt` beside this file says which, and
+`tools/sync-from-live.ps1` in the layout's repo unions every `mods/*/requirements.txt` it finds and
+installs the result whenever that union changes:
 
 ```powershell
-python -m pip install --target "$env:USERPROFILE\.config\herdr-app\mods\media\vendor" `
-  winrt-runtime winrt-Windows.Media.Control winrt-Windows.Storage.Streams `
-  winrt-Windows.Foundation winrt-Windows.Storage soundcard numpy Pillow
+pwsh -File tools/sync-from-live.ps1
 ```
+
+By hand, without the repo:
+
+```powershell
+python -m pip install --target "$env:USERPROFILE\.config\herdr-app\vendor" -r "$env:USERPROFILE\.config\herdr-app\mods\media\requirements.txt"
+```
+
+`vendor/` is deliberately not committed: it is ~55 MB, of which ~52 MB is numpy and its
+OpenBLAS DLL. Before the shared `vendor/`, each mod installed into its own; `helper.py` still
+reads `mods/media/vendor` when it exists, so an older install keeps working.
 
 Pillow re-encodes the artwork at the size the row draws it: the mod publishes
 `data/media/art.json` (`{"px": 272, "cut": 0.056, "span": 0.888}` for this 268 px row at zoom 1 — the

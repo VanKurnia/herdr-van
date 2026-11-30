@@ -25,7 +25,12 @@ import threading
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, os.path.join(HERE, "vendor"))
+HOME = os.path.dirname(os.path.dirname(HERE))  # <app home>/mods/media -> <app home>
+# tools/sync-from-live.ps1 installs every mod's requirements into the shared vendor/ at the home, and
+# that one is read first; this mod's own vendor/ is what a hand install (or an older layout) leaves
+# behind, and keeping it in the list means an existing machine keeps working until the shared one is
+# built. Both are optional: a missing one simply does not enter the path.
+sys.path[:0] = [p for p in (os.path.join(HOME, "vendor"), os.path.join(HERE, "vendor")) if os.path.isdir(p)]
 
 from winrt.windows.media.control import (  # noqa: E402
     GlobalSystemMediaTransportControlsSessionManager as SessionManager,

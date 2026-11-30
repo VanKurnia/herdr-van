@@ -1,0 +1,4 @@
+# Installed by tools/sync-from-live.ps1 into the shared ~/.config/herdr-app/vendor/, which pywal.py
+# puts on sys.path before importing them. The media mod pins the same two, so one copy serves both.
+numpy==2.5.5
+Pillow==13.0.0
