@@ -55,10 +55,11 @@ export function toggleSidebar() {
 
 // Space avatars: one strong color per hue, the same wherever a space is drawn.
 // The name is kept in shared "space.colors" by space id, either a palette entry
-// or a picked #rrggbb. A space seen without one takes the least used color, once,
-// so every part agrees and adding or renaming a space moves nothing.
-const MARK = { ansi6: "#22a99a", ansi3: "#e3814f", ansi4: "#5b8def", ansi5: "#8b7cf6", ansi2: "#3fae6a", ansi1: "#d9649a" };
-const PALETTE = Object.keys(MARK);
+// or a picked #rrggbb. A palette entry is the colour of that name in the theme the
+// layout wears, so the sidebar takes its colours from the layout rather than
+// carrying a set of its own. A space seen without one takes the least used color,
+// once, so every part agrees and adding or renaming a space moves nothing.
+const PALETTE = ["ansi6", "ansi3", "ansi4", "ansi5", "ansi2", "ansi1"];
 
 export function spaceColors() {
   const before = shared("space.colors") ?? {};
@@ -79,7 +80,17 @@ export function spaceColors() {
 // spaceColors() once per render rather than calling it per row.
 export function spaceFill(t, s) {
   const color = (shared("space.colors") ?? {})[s.id] ?? PALETTE[0];
-  return color.startsWith("#") ? color : (MARK[color] ?? t[color]);
+  return color.startsWith("#") ? color : (t[color] ?? t.accent);
+}
+
+// The icon a live space wears. A pick is kept on the space's workspace record — the record is
+// the only thing that outlives the space — keyed by the space it is live in. Read the map once
+// per render with spaceIcons() rather than per row. `workspace.list` is named here rather than
+// through workspace.js, which imports this file.
+export function spaceIcons() {
+  const map = new Map();
+  for (const r of shared("workspace.list")?.records ?? []) if (r.live != null && r.icon) map.set(r.live, r.icon);
+  return map;
 }
 
 // A name that starts with an emoji keeps the whole glyph in its tile: a flag, a skin tone or a
@@ -95,6 +106,11 @@ export const avatar = (fill, name, ink, icon, size = 24) => h_flex().size(size).
   .when(Boolean(icon), (el) => el.child(image(icon).w(size - 2).h(size - 2).flex_none()))
   .when(!icon, (el) => el.bg(fill).child(div().text_size(Math.round(size * 0.54)).font_bold().text_color(ink).child(leadingEmoji(name) ?? ([...name][0]?.toUpperCase() ?? "?"))));
 
+// A live space's tile: the icon it was given, else the letter on its colour. The one place that
+// decides which, so no row has to look its icon up itself. `icons` is spaceIcons(), read once.
+export const spaceAvatar = (t, s, icons, size = 24) =>
+  avatar(spaceFill(t, s), s.name, t.background, icons?.get(s.id) ?? null, size);
+
 // A row's tree connector, drawn as hairlines over it: a stem at each nesting column, running
 // the row's full height to reach the sibling below and stopping at its own branch on the last
 // child, so a run of rows closes instead of running on. `lines` holds one entry per level:
@@ -109,6 +125,16 @@ export const treeLines = (t, lines, height) => div()
     ? [div().absolute().left(i * 8).top(0).w(1).bg(t.input).h(l === "└" ? height / 2 : height),
        ...(l === "└" || l === "├" ? [div().absolute().left(i * 8).top(height / 2).w(7).h(1).bg(t.input)] : [])]
     : []));
+
+// A space's tile in a frame: the sidebar's own chrome, shared with the jump list so a space
+// reads the same wherever it is drawn.
+export const framed = (t, content) => div().flex_none().p(2).border(1).border_color(t.border).child(content);
+
+// A card's name line: the name, and while the pointer is on the card the buttons that act
+// on it. They share the line, so nothing moves or grows when they come and go.
+export const nameLine = (t, name, color, pointed, buttons) => h_flex().h(17).min_w(0).gap(4).items_center()
+  .child(div().flex_1().min_w(0).truncate().text_size(12.5).font_semibold().text_color(color).child(name))
+  .when(pointed, (el) => el.child(buttons()));
 
 // A section's title: a mark in its colour, its name in small caps, then a hairline rule that
 // takes the rest of the width, and whatever the section puts at its right. The mark is a glyph

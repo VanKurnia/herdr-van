@@ -5,7 +5,7 @@
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle } from "gpui-base";
 import { spaces, machines, panes, run, openOverlay, exec, hc, theme, shared, setShared, watchFolder, window, notify } from "herdr";
-import { avatar, claimSidebarHover, hidden, narrow, onSidebar, place, spaceColors, spaceFill, icon, leadingEmoji, sectionTitle, treeLines } from "./lib.js";
+import { avatar, claimSidebarHover, framed, hidden, nameLine, narrow, onSidebar, place, spaceAvatar, spaceColors, spaceFill, spaceIcons, icon, leadingEmoji, sectionTitle, treeLines } from "./lib.js";
 import { readDoc, snapshotDoc, saveSpace, saveAuto, signature, list, writeList, liveRecords, MODE, dropRecord, openWorkspace } from "./workspace.js";
 import { procsOf, liveByAddress, syncProcs, stopProc, forgetProc, rerunProc } from "./runner.js";
 import { listIcons, pickerHeight } from "./iconPicker.js";
@@ -31,13 +31,6 @@ const rowButton = (t, id, glyph, tip, on, color = t.dim) => h_flex().id(id).size
   .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
   .on_click((_e, cx) => { cx.stop_propagation(); on(cx); })
   .child(svg(`mods/herdr-van/icons/${glyph}.svg`).size(12));
-// A card's picture: its content in a hairline frame.
-const framed = (t, content) => div().flex_none().p(2).border(1).border_color(t.border).child(content);
-// A card's name line: the name, and while the pointer is on the card the buttons that act
-// on it. They share the line, so nothing moves or grows when they come and go.
-const nameLine = (t, name, color, pointed, buttons) => h_flex().h(17).min_w(0).gap(4).items_center()
-  .child(div().flex_1().min_w(0).truncate().text_size(12.5).font_semibold().text_color(color).child(name))
-  .when(pointed, (el) => el.child(buttons()));
 // A runner row's key, read by the row itself and by its card's hover union.
 const runnerKey = (rec) => `runner-${rec.id}`;
 // Changes made outside Herdr (an editor's save, a commit in another app): looked
@@ -425,7 +418,7 @@ export default class Spaces {
     const pointed = this.hoverRow === key || procs.some((p) => this.hoverSub === runnerKey(p));
     const actions = () => h_flex().gap(2).items_center()
       .child(rowButton(t, `space-icon-${w.id}`, "square-pen", "Icon", (cx) =>
-        this.pickIcon({ space: w.id, record: rec?.id, name: w.name, icon: rec?.icon, fill }, cx)))
+        this.pickIcon({ space: w.id, record: rec?.id, name: w.name, icon: this.icons.get(w.id) ?? null, fill }, cx)))
       .child(rowButton(t, `space-save-${w.id}`, "layers", "Save as workspace", (cx) => { this.saveLive(w.id); this.clearHover(cx); }))
       .when((shared(MODE) ?? "active") === "all", (row) => row.child(
         rowButton(t, `space-unload-${w.id}`, "close", "Unload (keeps it in Saved)", (cx) => { this.unload(w); this.clearHover(cx); })));
@@ -474,7 +467,7 @@ export default class Spaces {
           .child(framed(t, tree
             ? div().w(32).h(32).flex().items_center().justify_center()
               .child(svg("mods/herdr-van/icons/branch.svg").size(14).text_color(t.dim))
-            : avatar(fill, w.name, "#ffffff", rec?.icon, 32)))
+            : spaceAvatar(t, w, this.icons, 32)))
           .child(
             v_flex()
               .flex_1()
@@ -507,7 +500,7 @@ export default class Spaces {
       .tooltip(`${i + 1} · ${w.name}`)
       .on_click(() => run("space.select", { id: w.id }))
       .child(div().relative().size(24).flex_none()
-        .child(avatar(spaceFill(t, w), w.name, "#ffffff", this.records.get(w.id)?.icon))
+        .child(spaceAvatar(t, w, this.icons))
         // A space speaks up only when something in it needs you.
         .child(div().absolute().top(0).right(-3).text_size(9).text_color(t[w.status] ?? t.unknown)
           .child(w.status === "blocked" || w.status === "done" ? "●" : "·")));
@@ -664,8 +657,9 @@ export default class Spaces {
     const sp = spaces();
     // One scan for the live terminals, before grouped.
     this.live = liveByAddress();
-    // One pass per render: the record behind each live space, for its icon.
+    // One pass per render: the record behind each live space, and the icon each wears.
     this.records = liveRecords();
+    this.icons = spaceIcons();
     // Keeps shared "space.colors" in step; the rows read it through spaceFill.
     spaceColors();
     // Both header buttons are 22×22: a box sized from its label plus padding is

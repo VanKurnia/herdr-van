@@ -48,7 +48,7 @@ export default class IconPicker extends View {
   rows() {
     const p = props();
     const current = p.icon ?? null;
-    const ink = p.space ? "#ffffff" : theme().chrome;
+    const ink = p.space ? theme().background : theme().chrome;
     const entries = [
       { label: "Default", path: null },
       ...(p.names ?? []).map((n) => ({ label: n.replace(/\.(svg|png)$/i, ""), path: `custom-icons/${n}` })),

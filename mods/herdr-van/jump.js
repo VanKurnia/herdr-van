@@ -8,11 +8,15 @@
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, ScrollHandle } from "gpui-base";
 import { closeOverlay, panes, props, run, spaces, theme } from "herdr";
-import { avatar, spaceFill } from "./lib.js";
+import { avatar, framed, nameLine, sectionTitle, spaceAvatar, spaceIcons, treeLines } from "./lib.js";
 import { list, openWorkspace } from "./workspace.js";
 
-const ROW_H = 28;
 const LIST_MAX = 560;
+// The rows the sidebar draws: its section titles, the cards its spaces wear, and the 22 px a
+// hanging tab takes. Kept together so the popup's height follows what it holds.
+const HEAD_H = 31;
+const CARD_H = 54; // a card's 50 px and its 4 px gap
+const TAB_H = 22;
 
 export default class Jump extends View {
   init(_props, cx) {
@@ -62,11 +66,15 @@ export default class Jump extends View {
       const shown = own ? tabs : tabs.filter((r) => has(r.tab.name)).map((r) => ({ ...r, ctx: s.name }));
       if (!own && !shown.length) continue;
       if (own) rows.push({ kind: "space", s });
+      // The tree's corner hovers over the last of them, as a card's runners do.
+      shown.forEach((r, n) => { r.last = n === shown.length - 1; });
       rows.push(...shown);
     }
     const live = new Set(sp.map((s) => s.id));
     const saved = list().records.filter((r) => (!r.live || !live.has(r.live)) && has(r.name));
-    if (saved.length) rows.push({ kind: "head" }, ...saved.map((rec) => ({ kind: "saved", rec })));
+    // The sidebar's two titles, the same in the popup: a group with nothing to show gets none.
+    if (rows.length) rows.unshift({ kind: "head", label: "Spaces" });
+    if (saved.length) rows.push({ kind: "head", label: "Saved" }, ...saved.map((rec) => ({ kind: "saved", rec })));
     return rows;
   }
 
@@ -105,6 +113,8 @@ export default class Jump extends View {
 
   render() {
     const t = theme();
+    // One pass: the icon each live space wears, or else the letter tile.
+    const icons = spaceIcons();
     const rows = (this.rows = this.items());
     const pickable = rows.filter((r) => r.kind !== "head");
     // Opens on the tab you are already in.
@@ -118,45 +128,85 @@ export default class Jump extends View {
       const index = rows.indexOf(sel);
       if (index >= 0) this.scroll.scroll_to_item(index);
     }
-    const height = Math.min(LIST_MAX, rows.length * ROW_H);
+    const rowHeight = (r) => (r.kind === "head" ? HEAD_H : r.kind === "tab" ? TAB_H : CARD_H);
+    const height = Math.min(LIST_MAX, rows.reduce((n, r) => n + rowHeight(r), 0));
 
-    const rowId = (r) =>
-      r.kind === "head" ? "head" : `${r.kind}-${r.kind === "space" ? r.s.id : r.kind === "tab" ? r.tab.id : r.rec.id}`;
+    const rowId = (r) => (r.kind === "head"
+      ? `head-${r.label}`
+      : `${r.kind}-${r.kind === "space" ? r.s.id : r.kind === "tab" ? r.tab.id : r.rec.id}`);
     // Only a row with a status gets a dot.
     const dot = (status) => div().w(12).flex_none().text_color(t[status] ?? t.dim).child(status ? "●" : "·");
 
+    // A group's title, exactly the sidebar's: the mark, the name in small caps, the hairline
+    // rule taking the rest of the width, then how many the group holds.
+    const head = (r) => {
+      const count = rows.filter((x) => x.kind === (r.label === "Spaces" ? "space" : "saved")).length;
+      const icon = r.label === "Spaces" ? "mods/herdr-van/icons/monitor.svg" : "mods/herdr-van/icons/floppy.svg";
+      return h_flex()
+        .id(`jump-${rowId(r)}`)
+        .h(HEAD_H)
+        .flex_none()
+        .px(2)
+        .pt(8)
+        .items_center()
+        .text_color(t.accent)
+        .child(sectionTitle(t, { label: r.label, tone: t.accent, icon, right: div().text_color(t.dim).child(String(count)) }));
+    };
+
+    // A space, or a stored workspace, as the sidebar's card: its tile in a frame, its name, and
+    // the one line of true things the row has to say. The selected row wears the border an
+    // active space's card wears, and a stored one is dimmed the way the sidebar dims it.
+    const card = (r, art, name, sub, tail, dim) => h_flex()
+      .id(`jump-${rowId(r)}`)
+      .flex_none()
+      .mb(4)
+      .p(5)
+      .gap(8)
+      .items_center()
+      .border(1)
+      .border_color(r === sel ? t.accent : t.border)
+      .bg(t.chrome + "99")
+      .when(dim, (el) => el.opacity(0.55))
+      .cursor_pointer()
+      .hover((s) => s.bg(t.hover))
+      .on_click((_e, cx) => this.go(r, cx))
+      .child(framed(t, art))
+      .child(v_flex().flex_1().min_w(0).gap(1).justify_center()
+        .child(nameLine(t, name, dim ? t.muted : t.foreground, false, null))
+        .child(div().min_w(0).truncate().text_size(11).text_color(t.dim).child(sub)))
+      .when(Boolean(tail), (el) => el.child(tail));
+
     const row = (r) => {
-      if (r.kind === "head") {
-        return h_flex().h(ROW_H).flex_none().px(10).items_center()
-          .text_size(10).font_semibold().text_color(t.dim).child("SAVED WORKSPACES");
-      }
-      const shell = h_flex().id(`jump-${rowId(r)}`).h(ROW_H).flex_none().px(10).gap(9).items_center().rounded(7).cursor_pointer()
-        .when(r === sel, (el) => el.bg(t.hover))
-        .hover((s) => s.bg(t.hover))
-        .on_click((_e, cx) => this.go(r, cx));
+      if (r.kind === "head") return head(r);
       if (r.kind === "space") {
-        return shell
-          .child(avatar(spaceFill(t, r.s), r.s.name, "#ffffff"))
-          .child(div().flex_none().max_w(220).truncate().font_semibold().child(r.s.name))
-          .child(div().flex_1().truncate().text_size(11).text_color(t.dim).child(r.s.folder ?? ""))
-          .child(dot(r.s.status));
+        return card(r, spaceAvatar(t, r.s, icons, 32), r.s.name, r.s.folder ?? "", dot(r.s.status), false);
       }
-      if (r.kind === "tab") {
-        const here = r.s.active && r.tab.active;
-        return shell
-          .child(div().w(18).flex_none())
-          .child(dot(r.tab.status))
-          .when(!!r.ctx, (el) => el.child(div().flex_none().text_size(11).text_color(t.dim).child(`${r.ctx} ·`)))
-          .child(div().flex_none().max_w(200).truncate().text_color(here ? t.foreground : t.muted)
-            .when(here, (d) => d.font_semibold()).child(r.tab.name))
-          .child(div().flex_1().truncate().text_size(11).text_color(t.dim).child(r.who || "empty"));
+      if (r.kind === "saved") {
+        const tabs = `${r.rec.tabs.length} tab${r.rec.tabs.length === 1 ? "" : "s"} · closed`;
+        return card(r, avatar(t.dim, r.rec.name, t.chrome, r.rec.icon, 32), r.rec.name, tabs,
+          div().text_size(11).text_color(t.accent).child("open"), true);
       }
-      return shell.opacity(0.55).hover((s) => s.opacity(1).bg(t.hover))
-        .child(avatar(t.dim, r.rec.name, t.chrome))
-        .child(div().flex_none().max_w(220).truncate().text_color(t.muted).child(r.rec.name))
-        .child(div().flex_1().truncate().text_size(11).text_color(t.dim)
-          .child(`${r.rec.tabs.length} tab${r.rec.tabs.length === 1 ? "" : "s"} · closed`))
-        .child(div().text_size(11).text_color(t.accent).child("open"));
+      // A tab hangs under its space's card the way a runner does: a hairline elbow, then it.
+      const here = r.s.active && r.tab.active;
+      return h_flex()
+        .id(`jump-${rowId(r)}`)
+        .h(TAB_H)
+        .flex_none()
+        .pl(9)
+        .pr(7)
+        .items_center()
+        .text_size(11.5)
+        .rounded_r(7)
+        .when(r === sel, (el) => el.bg(t.selected))
+        .hover((s) => s.bg(t.hover))
+        .cursor_pointer()
+        .on_click((_e, cx) => this.go(r, cx))
+        .child(treeLines(t, [r.last ? "└" : "├"], TAB_H).mr(5))
+        .when(!!r.ctx, (el) => el.child(div().flex_none().text_size(11).text_color(t.dim).child(`${r.ctx} ·`)))
+        .child(div().flex_none().max_w(200).truncate().text_color(here ? t.foreground : t.muted)
+          .when(here, (d) => d.font_semibold()).child(r.tab.name))
+        .child(div().flex_1().truncate().pl(8).text_size(11).text_color(t.dim).child(r.who || "empty"))
+        .child(dot(r.tab.status));
     };
 
     return v_flex().id("jump").track_focus(this.handle).on_key_down((e, cx) => this.key(e, cx))
