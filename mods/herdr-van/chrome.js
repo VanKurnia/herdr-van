@@ -50,7 +50,7 @@ export default class Chrome {
     });
     const home = appHome();
     const file = `${home}/herdr-van-config.json`;
-    const load = async () => {
+    const load = async (cx) => {
       try {
         const text = await readTextFile(file);
         const cfg = text ? JSON.parse(text) : null;
@@ -60,16 +60,16 @@ export default class Chrome {
     };
     // The config may be a symlink into a repo: watch the real folder too,
     // so edits from either side reload. Both loops filter by filename.
-    const watchLoop = async (dir) => {
-      await load();
+    const watchLoop = async (dir, cx) => {
+      await load(cx);
       try {
         for (;;) {
           const changed = await watchFolder(dir);
-          if (changed.some((p) => p.endsWith("herdr-van-config.json"))) await load();
+          if (changed.some((p) => p.endsWith("herdr-van-config.json"))) await load(cx);
         }
       } catch { /* watcher ends with the copy */ }
     };
-    cx.spawn(async (_cx) => { await watchLoop(home); });
+    cx.spawn(async (cx) => { await watchLoop(home, cx); });
     // A symlinked config points somewhere else, and an edit there changes that
     // folder, not this one. fs/promises can read files but cannot resolve a link
     // (no lstat/readlink), so only Windows — through powershell — can be asked,
@@ -83,7 +83,7 @@ export default class Chrome {
         const target = (r.stdout || "").trim();
         if (target) {
           const dir = target.split(/[\\/]/).slice(0, -1).join("/");
-          if (dir && dir !== home) await watchLoop(dir);
+          if (dir && dir !== home) await watchLoop(dir, cx);
         }
       } catch { /* not a link, or no powershell: home loop covers it */ }
     });

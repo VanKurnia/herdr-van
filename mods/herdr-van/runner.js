@@ -116,7 +116,7 @@ export default class Runner extends View {
   }
 
   submit(cx) {
-    cx.spawn(async () => {
+    cx.spawn(async (cx) => {
       if (this.renaming) {
         const name = this.name.trim();
         if (name) patchProc(props().id, { name });
