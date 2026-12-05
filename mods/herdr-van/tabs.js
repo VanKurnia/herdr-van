@@ -99,16 +99,18 @@ export default class Tabs {
     this.onBar = false; // the pointer is on the tab bar, so its buttons are drawn
     this.barTools = false; // the buttons themselves: they take the band's width, so they wait for it
     this.follows = false; // the focused terminal is a pi agent, whose session the wave reads
-    this.held = null; // the wave's last geometry, kept so it can fade out and back in
-    this.shapeKey = null; // the data the cached geometry was built from
+    // Tokens per second, one per slice of BUCKET_MS, oldest first: each agent keeps its own record, so
+    // a tab switch returns to that agent's history and scale instead of starting a new graph. `pending`
+    // holds slices read but not yet shown, because the bar takes one per slot; the scale only grows
+    // within a session, since a peak that fell when one slice left the band would re-scale every point
+    // the eye is following. `view` is the record being drawn, and `held` its last geometry, kept so it
+    // can fade out and back in.
+    this.waves = new Map();
+    this.view = null;
+    this.slotAt = 0; // when the current slot began: one band, one clock, whatever it shows
     // A wheel gesture's progress: how far it has moved, how many tabs it already stepped, and when
     // it last stepped (ms). Shared by every event of one flick.
     this.swipe = { acc: 0, steps: 0, at: 0, last: 0 };
-    // Tokens per second, one per slice of BUCKET_MS of the focused agent's own pi session, oldest
-    // first. `pending` holds slices read but not yet shown: the bar takes one per slot, so a burst is
-    // drawn a slice at a time. The scale only grows within a session: a peak that fell when one slice
-    // left the band would re-scale every point the eye is following.
-    this.resetWave();
     this.waveW = 0; // the box's width in px, measured after layout
     // Follow the agent that has the keyboard, and only pi: its session log gains an entry per
     // message, so a watch brings each new rate; the slow beat is for telling one agent from another
@@ -129,10 +131,10 @@ export default class Tabs {
         if (next !== key) {
           key = next;
           this.follows = follows;
+          if (follows) this.view = this.waveFor(agent.address);
           // Safe after settlement, so a watch that already answered needs no guard.
           watch?.cancel();
           watch = null;
-          this.resetWave();
           fresh = true;
           cx.notify();
         }
@@ -168,6 +170,8 @@ export default class Tabs {
   // not drawn, because the bar shows one slice per slot. Whether the read could happen at all is the
   // caller's to retry.
   async tail(dir) {
+    const view = this.view;
+    if (!view) return false;
     let rows;
     try {
       rows = JSON.parse((await exec("node", [`${appHome()}/mods/herdr-van/speedtail.js`, `--dir=${dir}`, "--n=400"], { timeout: 8000 })).stdout);
@@ -186,25 +190,25 @@ export default class Tabs {
     }
     // Only what has not been queued yet: a re-read of the same log must not slide out of step.
     const keys = [...slices.keys()].sort((a, b) => a - b);
-    const fresh = this.seenKey === null ? keys.slice(-SLICES) : keys.filter((k) => k > this.seenKey);
+    const fresh = view.seenKey === null ? keys.slice(-SLICES) : keys.filter((k) => k > view.seenKey);
     if (!fresh.length) return true;
-    this.seenKey = fresh[fresh.length - 1];
+    view.seenKey = fresh[fresh.length - 1];
     const rates = fresh.map((k) => { const s = slices.get(k); return Math.round(s.tokens / (s.ms / 1000)); });
-    this.peak = Math.max(this.peak, scaleFor(rates));
-    for (const rate of rates) this.pending.push(rate);
+    view.peak = Math.max(view.peak, scaleFor(rates));
+    for (const rate of rates) view.pending.push(rate);
     return true;
   }
 
-  // Tokens per second, one per slice of BUCKET_MS of the focused agent's own pi session, oldest
-  // first; `pending` holds slices read but not yet shown, so a burst is drawn a slice at a time. The
-  // scale only grows within a session: a peak that fell when one slice left the band would re-scale
-  // every point the eye is following.
-  resetWave() {
-    this.speed = [];
-    this.pending = [];
-    this.seenKey = null; // the newest slice already queued
-    this.peak = 0;
-    this.slotAt = 0; // when the current slot began
+  // The record for one agent, made on first sight. The oldest goes when the map is full:
+  // agents come and go all day, and a closed one's history is worth nothing.
+  waveFor(address) {
+    let wave = this.waves.get(address);
+    if (!wave) {
+      if (this.waves.size >= 8) this.waves.delete(this.waves.keys().next().value);
+      wave = { speed: [], pending: [], seenKey: null, peak: 0, held: null, key: null };
+      this.waves.set(address, wave);
+    }
+    return wave;
   }
 
   // The slide's clock: one slot every BUCKET_MS, a whole slice promoted each time and a silent one
@@ -218,11 +222,13 @@ export default class Tabs {
       this.slotAt = 0;
       return;
     }
-    if (!this.speed.length && !this.pending.length) return; // nothing followed: nothing to draw
+    const view = this.view;
+    if (!view) return;
+    if (!view.speed.length && !view.pending.length) return; // nothing followed: nothing to draw
     // A band scrolled down to the floor is a flat line: sliding it changes no pixel, so the clock stops
     // instead of redrawing the window over an identical picture. Clearing slotAt restarts the clock in
     // phase on the next slice rather than advancing a slot for every one that went by.
-    if (!this.pending.length && this.speed.every((v) => !v)) {
+    if (!view.pending.length && view.speed.every((v) => !v)) {
       this.slotAt = 0;
       return;
     }
@@ -230,11 +236,11 @@ export default class Tabs {
     if (!this.slotAt) this.slotAt = now;
     // A band with nothing drawn yet fills at once: filling it over a quarter of an hour would show an
     // empty graph for the session it describes.
-    if (!this.speed.length) this.speed = this.pending.splice(0, SLICES);
+    if (!view.speed.length) view.speed = view.pending.splice(0, SLICES);
     while (now - this.slotAt >= BUCKET_MS) {
       this.slotAt += BUCKET_MS;
-      this.speed.push(this.pending.length ? this.pending.shift() : 0);
-      if (this.speed.length > SLICES) this.speed.shift();
+      view.speed.push(view.pending.length ? view.pending.shift() : 0);
+      if (view.speed.length > SLICES) view.speed.shift();
     }
     cx.notify();
   }
@@ -323,18 +329,19 @@ export default class Tabs {
     // ends: an overflow scroll area here would stretch its children to its own width, which fed a
     // wrong width back into whatever was measured from them. Overflowing tabs are clipped instead
     // (the bar hides its overflow) and the wheel still steps through them.
-    const rates = this.speed;
+    const view = this.view;
+    const rates = view?.speed ?? [];
     // The band is drawn only while the pointer is away from the bar and a session is behind it; what
     // it last drew outlives both, so a band with no data behind it still fades instead of vanishing.
     const live = this.follows && rates.length >= 2;
     if (live) {
-      const key = `${this.peak}|${rates.join(",")}`;
-      if (key !== this.shapeKey) {
-        this.shapeKey = key;
-        this.held = waveShape(rates, this.peak);
+      const key = `${view.peak}|${rates.join(",")}`;
+      if (key !== view.key) {
+        view.key = key;
+        view.held = waveShape(rates, view.peak);
       }
     }
-    const shape = this.held;
+    const shape = view?.held ?? null;
     // `window` here is the gpui window the mod draws into, not the app's window data (imported as
     // `window` from herdr above), so it is reached through globalThis.
     const paint = globalThis.window;
@@ -348,7 +355,7 @@ export default class Tabs {
     const wave = shape
       ? div().id("tab-speed").relative().flex_1().min_w(0).h_full().overflow_hidden()
         .on_size_change((size, cx) => { if (size.width !== this.waveW) { this.waveW = size.width; cx.notify(); } })
-        .when(live, el => el.tooltip(`Tokens per second, ${Math.round((rates.length * BUCKET_MS) / 60000)} min · best ${Math.round(shape.top)} · scale ${this.peak}`))
+        .when(live, el => el.tooltip(`Tokens per second, ${Math.round((rates.length * BUCKET_MS) / 60000)} min · best ${Math.round(shape.top)} · scale ${view?.peak ?? 0}`))
         .child(div().id("tab-wave").absolute().top(3).bottom(0).left(-(LEAD + phase) * slot).w((SLICES - 1) * slot)
           .opacity(lit ? 1 : 0)
           .transition("opacity", FADE_MS)
