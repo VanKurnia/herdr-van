@@ -180,13 +180,23 @@ export default class Tabs {
     }
     // A slice's rate is its own tokens over its own time, so a burst and a slow turn both read
     // honestly.
+    // A message's tokens belong to the time it took, not to the moment it ended: pi stamps the
+    // entry with the finish, so bucketing by that alone banks a whole turn in one slot and draws
+    // a flat line under real work. Each slice takes the share of the message it spans, never
+    // reaching back past the newest slice already drawn.
     const slices = new Map();
+    const oldest = view.seenKey === null ? 0 : view.seenKey + 1;
     for (const [at, tokens, ms] of rows) {
-      const key = Math.floor(at / BUCKET_MS);
-      const slice = slices.get(key) ?? { tokens: 0, ms: 0 };
-      slice.tokens += tokens;
-      slice.ms += ms;
-      slices.set(key, slice);
+      const from = Math.max(at - ms, oldest * BUCKET_MS);
+      for (let k = Math.floor(from / BUCKET_MS); k <= Math.floor(at / BUCKET_MS); k++) {
+        const b0 = k * BUCKET_MS;
+        const overlap = Math.min(at, b0 + BUCKET_MS) - Math.max(from, b0);
+        if (overlap <= 0) continue;
+        const slice = slices.get(k) ?? { tokens: 0, ms: 0 };
+        slice.tokens += (tokens * overlap) / ms;
+        slice.ms += overlap;
+        slices.set(k, slice);
+      }
     }
     // Only what has not been queued yet: a re-read of the same log must not slide out of step.
     const keys = [...slices.keys()].sort((a, b) => a - b);
