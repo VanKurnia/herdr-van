@@ -1,0 +1,23 @@
+{
+ "source": "cover-source.png",
+ "cases": [
+  {
+   "px": 240,
+   "cut": 0.056,
+   "span": 0.888,
+   "expected": "cover-py-240.png"
+  },
+  {
+   "px": 128,
+   "cut": 0.25,
+   "span": 0.6,
+   "expected": "cover-py-128.png"
+  },
+  {
+   "px": 512,
+   "cut": 0.0,
+   "span": 1.0,
+   "expected": "cover-py-512.png"
+  }
+ ]
+}

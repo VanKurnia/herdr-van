@@ -1,0 +1,22 @@
+[package]
+name = "media-helper"
+version = "0.1.0"
+edition = "2021"
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+strip = "symbols"
+panic = "unwind"
+
+[dependencies]
+image = { version = "0.25.10", default-features = false, features = ["jpeg", "png"] }
+realfft = "3.5.1"
+serde_json = "1.0.154"
+sha1 = "0.11.0"
+wasapi = "0.28.0"
+windows = { version = "0.101.0", features = ["Foundation", "Foundation_Collections", "Storage", "Storage_Streams", "Media_Control"] }
+windows-core = "0.101.0"
+windows-future = "0.101.0"
+windows-sys = { version = "0.101.0", features = ["Win32_Storage_FileSystem", "Win32_Foundation"] }

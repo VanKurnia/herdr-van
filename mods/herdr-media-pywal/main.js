@@ -37,7 +37,7 @@ const dataDir = () => `${home()}/data/herdr-van/herdr-media-pywal`;
 // Other apps follow the colours through this file — pi's artwork-theme extension does. It is the one
 // place that says whether the window is painted from a cover, and with which one.
 const nowPath = () => `${home()}/data/herdr-media-pywal/now.json`;
-const scriptPath = () => `${home()}/mods/herdr-media-pywal/pywal.py`;
+const binaryPath = () => `${home()}/data/herdr-van/herdr-media-pywal/bin/pywal.exe`;
 const themePath = () => `${home()}/themes/${THEME}.json`;
 
 // Herdr's layout() is an untyped tree; this walks it for the blocks it needs to know about.
@@ -251,14 +251,13 @@ export default class MediaPywal extends View {
     // `--write-pi-theme` colours pi from the same palette: pi watches the themes folder of the theme
     // it has active, so writing that file is all it takes — no extension, no reload.
     const args = [
-      scriptPath(),
       "--cover", `${home()}/${cover}`,
       "--app-home", home(),
       "--data-dir", dataDir(),
       "--write-pi-theme",
       "--title", typeof state?.title === "string" ? state.title : "",
     ];
-    const out = await exec("python", args, { timeout: 120000 });
+    const out = await exec(binaryPath(), args, { timeout: 120000 });
     const text = String(out.stdout ?? "").trim();
     const line = text.split("\n").filter(Boolean).pop() ?? "";
     try {
@@ -293,7 +292,7 @@ export default class MediaPywal extends View {
   // Same shape of palette, same mapping; only the source differs.
   async restorePiTheme() {
     try {
-      await exec("python", [scriptPath(), "--base", "--app-home", home(), "--write-pi-theme"], {
+      await exec(binaryPath(), ["--base", "--app-home", home(), "--write-pi-theme"], {
         timeout: 60000,
       });
     } catch (error) {

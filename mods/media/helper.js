@@ -34,8 +34,8 @@ export async function stopHelper(pid) {
     // A reload drops the pid. There is one helper per app home, so find it by what it runs.
     else {
       const find = [
-        "Get-CimInstance Win32_Process -Filter \"Name='pythonw.exe' OR Name='python.exe'\"",
-        `| Where-Object { $_.CommandLine -like '*helper.py*' -and $_.CommandLine -like '*${appHome()}*' }`,
+        "Get-CimInstance Win32_Process -Filter \"Name='media-helper.exe'\"",
+        `| Where-Object { $_.CommandLine -like '*media-helper*' -and $_.CommandLine -like '*${appHome()}*' }`,
         "| ForEach-Object { Stop-Process -Id $_.ProcessId -Force }",
       ].join(" ");
       await exec("powershell", ["-NoProfile", "-Command", find], { timeout: 15000 });

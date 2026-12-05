@@ -22,9 +22,12 @@ import { Sky } from "./sky.js";
 
 const COMPACT_PX = 160; // below this the row stops drawing the bars; the header and art still draw
 const REST_GAIN = 0.5; // the art's weight with no voice to follow: half way between floor and full
-const LEVELS_MS = 40; // the row's clock: re-reads the level stream and advances the sky
+const LEVELS_MS = 23; // the row's clock: re-reads the level stream and advances the sky. One analysis
+// lands every 23 ms (44.1 kHz / 1024), so this reads each new reading once instead of skipping some.
 const READ_TIMEOUT_MS = 1000; // a level read that never settles must not lock the bars out
-const FRAME_MS = 90; // the shortest gap between two repaints. The host repaints the whole window per
+const FRAME_MS = 33; // the shortest gap between two repaints: 30 fps, and the sky's motion is clocked,
+// so this is smoothness rather than speed. The host repaints the whole window per repaint, which is
+// why this is a budget and not 16: it is the one number here that costs the person battery.
 // notify and cancels a render still in flight, so this is the row's share of the frame budget.
 const BEAT_MS = 10000;
 const TICK_STALE_S = 15; // the helper ticks every second

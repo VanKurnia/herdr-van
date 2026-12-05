@@ -1,5 +1,5 @@
-# Starts mods/media/helper.py hidden and prints its pid (or "no-python"), which
-# the mod kills when it closes.
+# Starts the media helper hidden and prints its pid (or a reason the mod shows), which the mod
+# kills when it closes.
 #
 # -AppHome rather than -Home: the latter collides with PowerShell's read-only $Home.
 param(
@@ -8,46 +8,29 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$helper = Join-Path $ModDir 'helper.py'
+
+# Resolved against the app home, never the caller's working directory: a relative path would report
+# no-binary while the exe sat in plain sight.
+$exe = Join-Path $AppHome 'data\media\bin\media-helper.exe'
 
 # One helper per app home: it outlives a window that closed without stopping it.
-$running = Get-CimInstance Win32_Process -Filter "Name='pythonw.exe' OR Name='python.exe'" -ErrorAction SilentlyContinue |
-  Where-Object { $_.CommandLine -like '*helper.py*' -and $_.CommandLine -like '*--home*' -and $_.CommandLine -like "*$AppHome*" } |
+$running = Get-CimInstance Win32_Process -Filter "Name='media-helper.exe'" -ErrorAction SilentlyContinue |
+  Where-Object { $_.CommandLine -like '*media-helper*' -and $_.CommandLine -like "*$AppHome*" } |
   Select-Object -First 1
 if ($running) {
   $running.ProcessId
   exit 0
 }
 
-$python = (Get-Command pythonw.exe -ErrorAction SilentlyContinue).Source
-if (-not $python) { $python = (Get-Command python.exe -ErrorAction SilentlyContinue).Source }
-if (-not $python) {
-  'no-python'
+if (-not (Test-Path $exe)) {
+  'no-binary'
   exit 1
 }
 
-# The mod's dependencies are installed into vendor/, not committed (see the mod's
-# README). pythonw has no console streams to read a result from, so the probe runs
-# on python.exe and only its exit code is used. Both vendor folders are asked, in the
-# order helper.py asks: the shared one at the home root, then this mod's own.
-$probe = (Get-Command python.exe -ErrorAction SilentlyContinue).Source
-if ($probe) {
-  $shared = Join-Path $AppHome 'vendor'
-  $own = Join-Path $ModDir 'vendor'
-  $snippet = "import sys, os; sys.path[:0] = [p for p in (r'$shared', r'$own') if os.path.isdir(p)]; import winrt.windows.media.control, soundcard, numpy"
-  $ErrorActionPreference = 'SilentlyContinue'  # the probe reports through its exit code
-  & $probe -c $snippet 2>&1 | Out-Null
-  $depsMissing = $LASTEXITCODE -ne 0
-  $ErrorActionPreference = 'Stop'
-  if ($depsMissing) {
-    'no-deps'
-    exit 1
-  }
-}
-
-$spawned = Start-Process -FilePath $python -ArgumentList @("`"$helper`"", '--home', "`"$AppHome`"") -WindowStyle Hidden -PassThru
-# The lock names the owner of this home, so a launcher that lost a race reports the winner
-# rather than the pid of the helper that is about to exit.
+$spawned = Start-Process -FilePath $exe -ArgumentList @('--home', "`"$AppHome`"") -WindowStyle Hidden -PassThru
+# The lock names the owner of this home, so a launcher that lost a race reports the winner rather
+# than the pid of a helper that is about to exit. A held lock is not readable, so this falls through
+# to the pid we started, which is the one that matters.
 $lock = Join-Path $AppHome 'data\media\helper.lock'
 $owner = $null
 for ($i = 0; $i -lt 20 -and -not $owner; $i++) {
