@@ -237,10 +237,22 @@ export default class Tabs {
     // A band with nothing drawn yet fills at once: filling it over a quarter of an hour would show an
     // empty graph for the session it describes.
     if (!view.speed.length) view.speed = view.pending.splice(0, SLICES);
-    while (now - this.slotAt >= BUCKET_MS) {
-      this.slotAt += BUCKET_MS;
-      view.speed.push(view.pending.length ? view.pending.shift() : 0);
-      if (view.speed.length > SLICES) view.speed.shift();
+    // A backlog wider than the band is a resume, not history: show the newest slices, drop the rest,
+    // and start the clock fresh, rather than crawling through old news one slot at a time. The drop
+    // matters: slices left behind would arrive after the newest ones, so time would run backwards.
+    if (view.pending.length >= SLICES) {
+      view.speed = view.pending.splice(-SLICES);
+      view.pending.length = 0;
+      this.slotAt = now;
+    } else {
+      while (now - this.slotAt >= BUCKET_MS) {
+        this.slotAt += BUCKET_MS;
+        // Drain against a small divisor, so a backlog reaches the present in a handful of slots
+        // while a single slice still takes exactly one.
+        const step = Math.max(1, Math.ceil(view.pending.length / 3));
+        for (let k = 0; k < step; k++) view.speed.push(view.pending.length ? view.pending.shift() : 0);
+        while (view.speed.length > SLICES) view.speed.shift();
+      }
     }
     cx.notify();
   }
