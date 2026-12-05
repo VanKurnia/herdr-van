@@ -27,7 +27,7 @@ const LEAD = 2;
 const SLICES = SLOTS + LEAD; // the band's points: what the bar shows, plus the lead
 // The slide is drawn by hand: the curve is geometry, and the compositor cannot interpolate between two
 // of its shapes. Each frame repaints the whole window, so the step is set to land under a pixel.
-const GLIDE_MS = 120;
+const GLIDE_MS = 33;
 // Carried by the compositor as a plain number, so the fade costs no frames of its own.
 const FADE_MS = 500;
 
@@ -100,6 +100,7 @@ export default class Tabs {
     this.barTools = false; // the buttons themselves: they take the band's width, so they wait for it
     this.follows = false; // the focused terminal is a pi agent, whose session the wave reads
     this.held = null; // the wave's last geometry, kept so it can fade out and back in
+    this.shapeKey = null; // the data the cached geometry was built from
     // A wheel gesture's progress: how far it has moved, how many tabs it already stepped, and when
     // it last stepped (ms). Shared by every event of one flick.
     this.swipe = { acc: 0, steps: 0, at: 0, last: 0 };
@@ -326,7 +327,13 @@ export default class Tabs {
     // The band is drawn only while the pointer is away from the bar and a session is behind it; what
     // it last drew outlives both, so a band with no data behind it still fades instead of vanishing.
     const live = this.follows && rates.length >= 2;
-    if (live) this.held = waveShape(rates, this.peak);
+    if (live) {
+      const key = `${this.peak}|${rates.join(",")}`;
+      if (key !== this.shapeKey) {
+        this.shapeKey = key;
+        this.held = waveShape(rates, this.peak);
+      }
+    }
     const shape = this.held;
     // `window` here is the gpui window the mod draws into, not the app's window data (imported as
     // `window` from herdr above), so it is reached through globalThis.
