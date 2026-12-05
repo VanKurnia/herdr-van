@@ -99,12 +99,9 @@ export default class Tabs {
     this.onBar = false; // the pointer is on the tab bar, so its buttons are drawn
     this.barTools = false; // the buttons themselves: they take the band's width, so they wait for it
     this.follows = false; // the focused terminal is a pi agent, whose session the wave reads
-    // Tokens per second, one per slice of BUCKET_MS, oldest first: each agent keeps its own record, so
-    // a tab switch returns to that agent's history and scale instead of starting a new graph. `pending`
-    // holds slices read but not yet shown, because the bar takes one per slot; the scale only grows
-    // within a session, since a peak that fell when one slice left the band would re-scale every point
-    // the eye is following. `view` is the record being drawn, and `held` its last geometry, kept so it
-    // can fade out and back in.
+    // Per agent, so a tab switch returns to that agent's history and scale. `pending` holds slices
+    // read but not yet drawn, because the bar takes one per slot; `peak` only grows, or every point
+    // the eye follows re-scales when one slice leaves the band. `view` is the record being drawn.
     this.waves = new Map();
     this.view = null;
     this.slotAt = 0; // when the current slot began: one band, one clock, whatever it shows
@@ -178,14 +175,13 @@ export default class Tabs {
     } catch {
       return false; // no node, no session in this folder yet, or a body cut short
     }
-    // A slice's rate is its own tokens over its own time, so a burst and a slow turn both read
-    // honestly.
-    // A message's tokens belong to the time it took, not to the moment it ended: pi stamps the
-    // entry with the finish, so bucketing by that alone banks a whole turn in one slot and draws
-    // a flat line under real work. Each slice takes the share of the message it spans, never
-    // reaching back past the newest slice already drawn.
+    // A message's tokens belong to the time it took, not to the moment it ended: pi stamps the entry
+    // with the finish, so bucketing by that alone banks a whole turn in one slot and draws a flat line
+    // under real work. Each slice takes the share of the message it spans, and no share reaches back
+    // past the newest slice already drawn.
+    const seen = view.seenKey;
+    const oldest = seen === null ? 0 : seen + 1;
     const slices = new Map();
-    const oldest = view.seenKey === null ? 0 : view.seenKey + 1;
     for (const [at, tokens, ms] of rows) {
       const from = Math.max(at - ms, oldest * BUCKET_MS);
       for (let k = Math.floor(from / BUCKET_MS); k <= Math.floor(at / BUCKET_MS); k++) {
@@ -200,7 +196,7 @@ export default class Tabs {
     }
     // Only what has not been queued yet: a re-read of the same log must not slide out of step.
     const keys = [...slices.keys()].sort((a, b) => a - b);
-    const fresh = view.seenKey === null ? keys.slice(-SLICES) : keys.filter((k) => k > view.seenKey);
+    const fresh = seen === null ? keys.slice(-SLICES) : keys.filter((k) => k > seen);
     if (!fresh.length) return true;
     view.seenKey = fresh[fresh.length - 1];
     const rates = fresh.map((k) => { const s = slices.get(k); return Math.round(s.tokens / (s.ms / 1000)); });
@@ -247,9 +243,8 @@ export default class Tabs {
     // A band with nothing drawn yet fills at once: filling it over a quarter of an hour would show an
     // empty graph for the session it describes.
     if (!view.speed.length) view.speed = view.pending.splice(0, SLICES);
-    // A backlog wider than the band is a resume, not history: show the newest slices, drop the rest,
-    // and start the clock fresh, rather than crawling through old news one slot at a time. The drop
-    // matters: slices left behind would arrive after the newest ones, so time would run backwards.
+    // A backlog wider than the band is a resume, not history: show the newest slices, drop the rest
+    // and restart the clock. Kept slices would arrive after newer ones, so time would run backwards.
     if (view.pending.length >= SLICES) {
       view.speed = view.pending.splice(-SLICES);
       view.pending.length = 0;
@@ -363,7 +358,7 @@ export default class Tabs {
         view.held = waveShape(rates, view.peak);
       }
     }
-    const shape = view?.held ?? null;
+    const shape = view?.held;
     // `window` here is the gpui window the mod draws into, not the app's window data (imported as
     // `window` from herdr above), so it is reached through globalThis.
     const paint = globalThis.window;
@@ -377,7 +372,7 @@ export default class Tabs {
     const wave = shape
       ? div().id("tab-speed").relative().flex_1().min_w(0).h_full().overflow_hidden()
         .on_size_change((size, cx) => { if (size.width !== this.waveW) { this.waveW = size.width; cx.notify(); } })
-        .when(live, el => el.tooltip(`Tokens per second, ${Math.round((rates.length * BUCKET_MS) / 60000)} min · best ${Math.round(shape.top)} · scale ${view?.peak ?? 0}`))
+        .when(live, el => el.tooltip(`Tokens per second, ${Math.round((rates.length * BUCKET_MS) / 60000)} min · best ${Math.round(shape.top)} · scale ${view.peak}`))
         .child(div().id("tab-wave").absolute().top(3).bottom(0).left(-(LEAD + phase) * slot).w((SLICES - 1) * slot)
           .opacity(lit ? 1 : 0)
           .transition("opacity", FADE_MS)
