@@ -236,6 +236,12 @@ export default class HerdrFileChanges extends View {
     });
   }
 
+  // The editor state is host-side and outlives a render; release it with the copy.
+  async close(_cx) {
+    this.editor?.release?.();
+    this.editor = null;
+  }
+
   // A split pinned to a terminal belongs to it: when that terminal's pane goes away, so does
   // this panel. Panes carry no props, so the panel finds itself by mod name in the tab it was
   // created in — remembered once, because it stays where it was created. Render re-runs on

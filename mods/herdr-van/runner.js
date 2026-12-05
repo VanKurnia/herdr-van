@@ -120,7 +120,7 @@ export default class Runner extends View {
       if (this.renaming) {
         const name = this.name.trim();
         if (name) patchProc(props().id, { name });
-        this.close();
+        this.dismiss();
         return;
       }
       const s = this.space;
@@ -154,12 +154,12 @@ export default class Runner extends View {
       writeProcs([...procs(), rec]);
       // Started before closing: work begun after closeOverlay is not guaranteed to run.
       await startProc(rec);
-      this.close();
+      this.dismiss();
     });
   }
 
   // A mod pane has no overlay to close.
-  close() {
+  dismiss() {
     if (props().overlay) closeOverlay(props().overlay);
   }
 
@@ -174,7 +174,7 @@ export default class Runner extends View {
       .on_key_down((e, cx) => {
         if (e.key !== "escape") return;
         cx.stop_propagation();
-        this.close();
+        this.dismiss();
       })
       .p(18).gap(10).bg(t.popover).text_size(13).text_color(t.foreground)
       .rounded(14).border_1().border_color(t.border)
