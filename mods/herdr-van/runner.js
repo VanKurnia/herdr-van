@@ -71,9 +71,9 @@ export async function syncProcs() {
   if (!recs.length) return;
   const ms = machines();
   const all = spaces();
-  // A space list that is still loading, or a machine that is not ready, makes every
-  // record look orphaned — and forgetting one ends its process.
-  if (!ms.length || !all.length || ms.some((m) => m.layout !== "ready")) return;
+  // An unready machine cannot say which spaces exist, so every record would look
+  // orphaned; a ready list with no spaces is an answer, and its records are orphans.
+  if (!ms.length || ms.some((m) => m.layout !== "ready")) return;
   const ids = new Set(all.map((s) => s.id));
   for (const rec of recs.filter((r) => !ids.has(r.space))) await forgetProc(rec);
   // While every runner's terminal is live the tick has its answer already: one `terminals()`
