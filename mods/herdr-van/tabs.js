@@ -60,6 +60,23 @@ const tangents = (v) => {
   return m;
 };
 
+// Each slice is one message's average held for its span, so the raw series is a staircase. Weighted
+// across its neighbours the step reads as the turn it describes; the area is what the kernel keeps.
+const NEIGHBOURS = [1, 2, 3, 2, 1];
+const smooth = (values) => {
+  const mid = (NEIGHBOURS.length - 1) / 2;
+  return values.map((_, i) => {
+    let sum = 0, used = 0;
+    for (let k = 0; k < NEIGHBOURS.length; k++) {
+      const j = i + k - mid;
+      if (j < 0 || j >= values.length) continue;
+      sum += values[j] * NEIGHBOURS[k];
+      used += NEIGHBOURS[k];
+    }
+    return sum / used;
+  });
+};
+
 // Drawn, not stacked: a monotone cubic through the rates, so the renderer anti-aliases a line instead
 // of stair-stepping a column of rectangles. Every point is one slice of the same width, so the curve
 // is one unbroken line: a quiet slice is a real zero, not a hole.
@@ -90,7 +107,7 @@ const waveShape = (values, peak) => {
   }
   // The body runs to the box's floor, so the fade has the whole height to work over.
   body = body.line_to(`${xs[n - 1]}%`, "100%").line_to(`${xs[0]}%`, "100%").close();
-  return { line: line.build(), body: body.build(), top: Math.max(...values) };
+  return { line: line.build(), body: body.build() };
 };
 
 export default class Tabs {
@@ -355,7 +372,7 @@ export default class Tabs {
       const key = `${view.peak}|${rates.join(",")}`;
       if (key !== view.key) {
         view.key = key;
-        view.held = waveShape(rates, view.peak);
+        view.held = waveShape(smooth(rates), view.peak);
       }
     }
     const shape = view?.held;
@@ -372,7 +389,7 @@ export default class Tabs {
     const wave = shape
       ? div().id("tab-speed").relative().flex_1().min_w(0).h_full().overflow_hidden()
         .on_size_change((size, cx) => { if (size.width !== this.waveW) { this.waveW = size.width; cx.notify(); } })
-        .when(live, el => el.tooltip(`Tokens per second, ${Math.round((rates.length * BUCKET_MS) / 60000)} min · best ${Math.round(shape.top)} · scale ${view.peak}`))
+        .when(live, el => el.tooltip(`Tokens per second, ${Math.round((rates.length * BUCKET_MS) / 60000)} min · best ${Math.round(Math.max(...rates))} · scale ${view.peak}`))
         .child(div().id("tab-wave").absolute().top(3).bottom(0).left(-(LEAD + phase) * slot).w((SLICES - 1) * slot)
           .opacity(lit ? 1 : 0)
           .transition("opacity", FADE_MS)
