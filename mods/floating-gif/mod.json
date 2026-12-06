@@ -1,0 +1,30 @@
+{
+  "place": "none",
+  "title": "Floating GIF",
+  "palette": [
+    {
+      "title": "Float a GIF (on or off)",
+      "command": "floating-gif.toggle",
+      "group": "Look",
+      "words": "gif pet floating custom-dir hide show"
+    },
+    {
+      "title": "Floating GIF: next one in custom-dir (while the GIF is shown)",
+      "command": "floating-gif.next",
+      "group": "Look",
+      "words": "gif pet next cycle choose"
+    },
+    {
+      "title": "Floating GIF: back to its natural size (while the GIF is shown)",
+      "command": "floating-gif.reset",
+      "group": "Look",
+      "words": "gif pet size reset resize"
+    },
+    {
+      "title": "Floating GIF: cut this GIF's frames again (while the GIF is shown)",
+      "command": "floating-gif.refresh",
+      "group": "Look",
+      "words": "gif pet frames rebuild refresh cache"
+    }
+  ]
+}

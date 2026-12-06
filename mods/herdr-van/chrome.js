@@ -3,6 +3,15 @@ import { h_flex, v_flex } from "gpui-base";
 import { theme, run, props, window, updates, exec, readTextFile, watchFolder, appHome, shared, setShared, checking } from "herdr";
 import { claimSidebarHover, findBlock, narrow, onSidebar, toggleSidebar } from "./lib.js";
 
+// The GIF's window is owned by its own launcher block (the invisible `gif` entry in this layout's
+// `floating` array), because a window cannot hold the button that opens it — the mod does not exist
+// while the window is closed. All this button does is flip the flag both of them read: the launcher
+// opens and closes the window from it. The window only ever reads the flag, so the chip's colour
+// answers "is it up" and neither copy can fight the other.
+function toggleGif() {
+  setShared("floating-gif.on", shared("floating-gif.on") === false);
+}
+
 // The footer's transport slot: three 26 px buttons wide, and the same width when it shows the clock, so
 // swapping between the two faces moves nothing else in the row.
 const TRANSPORT_W = 78;
@@ -134,8 +143,14 @@ export default class Chrome {
         .hover(s => s.bg(t.hover).text_color(t.foreground))
         .on_click(() => run("layout.toggle", { id: "media" }))
         .child(svg("mods/media/audio-lines.svg").size(14));
-      const gear = h_flex().id("settings").size(28).flex_none().flex().items_center().justify_center().gap(4).rounded(8)
-        .text_color(t.muted)
+      const gifOn = shared("floating-gif.on") !== false; // absent means the launcher shows it
+      const gifButton = h_flex().id("gif-toggle").size(28).flex_none().flex().items_center().justify_center().rounded(8)
+        .text_color(gifOn ? t.accent : t.muted).cursor_pointer()
+        .tooltip(gifOn ? "Put the GIF away" : "Float a GIF from custom-dir")
+        .hover(s => s.bg(t.hover).text_color(t.foreground))
+        .on_click(() => toggleGif())
+        .child(svg("mods/floating-gif/icon.svg").size(14));
+      const gear = h_flex().id("settings").size(28).flex_none().flex().items_center().justify_center().gap(4).rounded(8)        .text_color(t.muted)
         .hover(s => s.bg(t.hover).text_color(t.foreground)).cursor_pointer()
         .on_click(() => run("app.settings")).child(svg(`mods/herdr-van/icons/settings.svg`).size(14))
         .when(Boolean(updates().app.ready), el => el.child(div().size(6).rounded_full().bg(t.accent)));
@@ -149,6 +164,7 @@ export default class Chrome {
         .on_hover(claimSidebarHover("footer"))
         .child(h_flex().w_full().items_center().gap(2)
           .when(!collapsed, el => el.child(nowPlaying))
+          .when(!collapsed, el => el.child(gifButton))
           .child(gear)
           .child(div().flex_1())
           // One slot at the right end, and its contents hug that end: the clock's right edge and the last

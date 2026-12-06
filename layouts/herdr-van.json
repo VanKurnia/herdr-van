@@ -171,6 +171,14 @@
   },
   "floating": [
     {
+      "id": "gif",
+      "content": {
+        "mod": "floating-gif"
+      },
+      "edge": "bottom",
+      "align": "start"
+    },
+    {
       "id": "pywal",
       "content": {
         "mod": "herdr-media-pywal"

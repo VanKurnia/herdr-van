@@ -35,7 +35,7 @@ function Copy-Real($src, $dst) {
 
 # Mods. This list is the repo's contents, not "every mod in the home": the layout publishes these
 # five, and the personal ones (neo-*, quota, ...) stay behind.
-foreach ($m in @('herdr-van', 'herdr-tui-prefix', 'herdr-filechanges', 'media', 'herdr-media-pywal')) {
+foreach ($m in @('herdr-van', 'herdr-tui-prefix', 'herdr-filechanges', 'media', 'herdr-media-pywal', 'floating-gif')) {
   $src = Join-Path $HerdrHome "mods\$m"
   if (!(Test-Path $src)) { continue }
   Get-ChildItem $src -Recurse -File | ForEach-Object {
