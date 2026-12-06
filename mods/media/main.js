@@ -29,6 +29,10 @@ const FRAME_MS = 33; // the shortest gap between two repaints: 30 fps, and the s
 // so this is smoothness rather than speed. The host repaints the whole window per repaint, which is
 // why this is a budget and not 16: it is the one number here that costs the person battery.
 // notify and cancels a render still in flight, so this is the row's share of the frame budget.
+const MOTION_MS = 11; // the clock that advances the sky and asks for a repaint, finer than the read clock:
+// a repaint can only be asked for on a tick, so with 23 ms ticks this 33 ms gate threw every second tick
+// away and the row moved at 46 ms (21.7 fps). At 11 ms the gate is reached on its third tick (~30 fps).
+// It only moves and asks; the stream is still read once per analysis, at LEVELS_MS.
 const BEAT_MS = 10000;
 const TICK_STALE_S = 15; // the helper ticks every second
 const LAUNCH_GRACE_MS = 10000; // a fresh helper needs a few seconds to import winrt and tick
@@ -122,12 +126,17 @@ export default class Media extends View {
         if (name === "prev" || name === "toggle" || name === "next") this.send(name, cx);
       }
     });
-    // One clock for the row: this tick re-reads the level stream and advances the sky. It reads the
-    // file itself because the folder watch coalesces, and the read is deduped by body.
+    // One clock for the row: re-reads the level stream. It reads the file itself because the folder
+    // watch coalesces, and the read is deduped by body. The motion is on its own, finer clock below, so a
+    // repaint is not tied to the analysis rate — that is what keeps the 33 ms gate reachable.
     cx.timer.every(LEVELS_MS, (cx) => {
       if (!this.presenting()) return;
       this.readLevels(cx);
-      // Ages the caps, the flashes, the sparks and the swell.
+    });
+    // Ages the caps, the flashes, the sparks and the swell, and asks for a repaint if it would show. Every
+    // piece of that motion is clocked by the time between calls, so a finer clock moves it, never faster.
+    cx.timer.every(MOTION_MS, (cx) => {
+      if (!this.presenting()) return;
       this.sky.frame();
       this.requestFrame(cx);
     });
