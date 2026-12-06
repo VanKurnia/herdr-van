@@ -24,8 +24,10 @@ export const bandOf = (width, height) => ({
   barH: Math.max(0, height - HEAD_H - HEAD_GAP) * GRAPH_SHARE,
 });
 
-// The bands are log-spaced over this range (levels.py), so a band's colour follows the frequency it
-// stands for and keeps its place if the band count changes.
+// The bands are log-spaced only above the helper's four-bin floor, so equal index steps are not equal
+// frequency ratios: a column's place, its height and its colour come from the frequency it stands at
+// (the axis in `axis.js`), which is why `sky.js` mixes this palette between neighbouring bands
+// instead of using one step per band.
 // Four registers of one hue, held as one continuous ramp: the theme's accent taken down toward the
 // backdrop at the bass and up toward white at the air. A zone that is one colour leaves a visible step
 // at its edge and makes neighbouring columns identical.

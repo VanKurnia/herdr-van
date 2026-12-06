@@ -7,6 +7,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use media_helper::contract::{Action, Beat, Commands, Flow, Lock, LockError, Msg, Writer};
+use media_helper::dsp;
 use serde_json::json;
 
 #[test]
@@ -94,6 +95,39 @@ fn state_is_deduped_and_carries_the_audio_note() {
     let body = std::fs::read_to_string(dir.join("state.json")).unwrap();
     let parsed: serde_json::Value = serde_json::from_str(&body).unwrap();
     assert_eq!(parsed["audio"], "Capture: quiet");
+}
+
+#[test]
+fn the_state_carries_the_band_edges() {
+    let dir = common::temp_dir("band_hz");
+    let mut writer = Writer::new(&dir);
+    let record = json!({"session": true, "title": "a track", "playing": true});
+    writer.apply(Msg::State(record.as_object().unwrap().clone()));
+    let body = std::fs::read_to_string(dir.join("state.json")).unwrap();
+    let parsed: serde_json::Value = serde_json::from_str(&body).unwrap();
+    let hz = parsed["band_hz"].as_array().expect("band_hz is an array");
+    assert_eq!(hz.len(), dsp::band_edges().len(), "one entry per edge");
+    assert_eq!(hz.len(), 29);
+    let first = hz[0].as_f64().unwrap();
+    let last = hz[hz.len() - 1].as_f64().unwrap();
+    assert!(first > 0.0, "a log axis needs a positive first edge, not {first}");
+    assert!((first - 43.1).abs() < 0.05, "first edge is 43.1, not {first}");
+    assert!((last - 15999.2).abs() < 0.05, "last edge is 15999.2, not {last}");
+
+    // The whole array is the committed bin geometry in Hz, to one decimal.
+    let bin = dsp::RATE / dsp::FFT_SIZE as f64;
+    for (i, edge) in dsp::band_edges().iter().enumerate() {
+        let want = ((*edge as f64) * bin * 10.0).round() / 10.0;
+        let got = hz[i].as_f64().unwrap();
+        assert!((got - want).abs() < 0.05, "edge {i}: {got} is not {want}");
+    }
+
+    // Constant, so the whole-body dedupe still holds: the same record writes nothing.
+    let stamp = std::fs::metadata(dir.join("state.json")).unwrap().modified().unwrap();
+    std::thread::sleep(Duration::from_millis(40));
+    writer.apply(Msg::State(record.as_object().unwrap().clone()));
+    let again = std::fs::metadata(dir.join("state.json")).unwrap().modified().unwrap();
+    assert_eq!(stamp, again, "an identical body writes nothing");
 }
 
 #[test]

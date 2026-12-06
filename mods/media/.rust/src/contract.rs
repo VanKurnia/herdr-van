@@ -12,6 +12,8 @@ use std::time::{Duration, Instant, SystemTime};
 
 use serde_json::{Map, Value};
 
+use crate::dsp;
+
 pub const BEAT_STALE_S: f64 = 90.0;
 pub const PROTOCOL_V: u32 = 1;
 // One write per analysis, not on a timer: the analysis lands every 23 ms (RATE / CHUNK) and the mod
@@ -22,6 +24,19 @@ pub const REPLACE_TRIES: u32 = 5;
 
 /// Deny none, like the interpreter's default: the mod reads these files while they are held.
 const SHARE_ALL: u32 = 0x1 | 0x2 | 0x4;
+
+/// The measured band edges in Hz, so the row can place each bar at its own frequency. Constant
+/// for the helper's whole life (44.1 kHz, fixed transform) and identical in every body, so the
+/// whole-body dedupe in `Writer::publish` still holds.
+fn band_hz() -> Value {
+    let bin = dsp::RATE / dsp::FFT_SIZE as f64;
+    Value::Array(
+        dsp::band_edges()
+            .iter()
+            .map(|edge| Value::from(((*edge as f64) * bin * 10.0).round() / 10.0))
+            .collect(),
+    )
+}
 
 /// The exclusive lock's file is read by the launcher, so it cannot be opened deny-read.
 const SHARE_READ: u32 = 0x1;
@@ -299,6 +314,7 @@ impl Writer {
     fn publish(&mut self, record: &StateBody) {
         let mut body = record.clone();
         body.insert("v".into(), Value::from(PROTOCOL_V));
+        body.insert("band_hz".into(), band_hz());
         body.insert(
             "audio".into(),
             match &self.audio_note {

@@ -163,6 +163,30 @@ ever empty. The mapping is linear now, and a column with nothing in it is a gap.
 fixes how finely that shows — 268 px fits ten rows of dots, so the picture is quantised to ten steps,
 which is a property of the row rather than of the maths.
 
+**The bars stand on a log axis across the measured span.** A bar used to be drawn at `c / (cols - 1)`
+of the row's width, i.e. uniformly in *band index* — but the bands are only log-spaced above the
+four-bin floor, so bands 0-11 are equal-width (~43 Hz) and a bar's drawn place was up to 14.2
+percentage points from where its own frequency belongs on this axis (mean 4.8, worst at 193 Hz:
+drawn at 11.1 % of the width where its frequency wants 25.3 %). Now the row's width is a log axis
+(equal pixels, equal frequency ratios, like a measurement graph's ticks) running from the helper's
+first band edge at the left pixel to its last at the right: 43.1 Hz to 15999.2 Hz, the range its
+bands cover, read from the `band_hz` the state body carries (the top band's energy runs on to
+Nyquist, so its 16 kHz edge is nominal). So the spectrum still fills the row (only the few px of the
+grid's centring are empty, not the 14 % a 20 Hz-20 kHz axis cost when it was tried) and every column
+stands for a frequency one of its bands covers.
+A band narrower than the 6 px column pitch — several of the low-mid ones are, around 300-650 Hz, while
+the lowest band spans several pitches — can end up with no column of its own, so a column takes the
+level of the band its own frequency falls in, raised by any louder band that belongs to it (each band
+belongs to the column nearest its centre, so none can fall between columns). That keeps a bar's
+height its own band's level: a full-scale tone in any single band draws a full-height bar at every
+width the row draws bars.
+Colour follows the same position, the palette mixed between neighbouring bands. Before the first
+geometry (an older helper) the bands span the row by index, as they always did; once one has been read
+it is kept, so a helper that stops publishing the field keeps drawing the geometry it published
+instead of blanking. `band_hz` is constant, so the
+whole-body dedupe holds, and a geometry that disagrees with the levels — wrong count, not finite, not
+ascending, or a first edge at or below zero — is refused rather than drawn at the wrong places.
+
 **Latency: what a bar's height is actually made of.** Four stages, each one measured on this machine
 rather than assumed, and each one able to hide the others' cost:
 
@@ -365,3 +389,37 @@ the panel.
 - The fade over the matrix runs across the band rather than per column, from the colour at full
   strength down to its transparent version; `Background.stop` percentages are not honoured in this
   build — they render flat — which is why it is a plain from→to gradient.
+
+## Built from Rust
+
+The helper is a Rust binary; `launch.ps1` starts it instead of `pythonw`. `helper.py`, `store.py`
+and `levels.py` are kept as the **reference implementation** — the file contract, the band geometry
+and the level curves live there in prose-and-code form, and a change can always be diffed against
+them. They are no longer run.
+
+The crate lives in `.rust/` (a dot-folder, so saving a file in it does not reload the mod while you
+build): `src/lib.rs` holds the DSP (`dsp.rs`), the file contract (`contract.rs`), loopback capture
+(`capture.rs`), the media session (`session.rs`) and the cover re-encode (`cover.rs`); `src/main.rs`
+is argument parsing, the lock and thread startup; `tests/` compares against the reference and
+`tools/gen_levels_vectors.py` regenerates the golden vectors from it.
+
+Build and deploy (from `mods/media/.rust/`), on `cargo 1.100.1` / `rustc 1.100.1`,
+`stable-x86_64-pc-windows-msvc`, edition 2021:
+
+```powershell
+$env:CARGO_TARGET_DIR = "$PWD\..\..\..\data\media\build"
+cargo build --release --locked
+Copy-Item "$env:CARGO_TARGET_DIR\release\media-helper.exe" ..\..\..\data\media\bin\media-helper.exe -Force
+```
+
+The exe ships to `data/media/bin/media-helper.exe`, beside `state.json` and the covers, so the mod
+folder stays text-only and the hot-reload watcher never sees a multi-megabyte binary. `cargo test
+--release` and `cargo clippy --release --all-targets -- -D warnings` are the gates; `herdr-app check
+mods/media` must pass after any change to `helper.js` or `launch.ps1`.
+
+The binary keeps the **console subsystem** on purpose: `launch.ps1` prints the pid on stdout, and a
+`windows`-subsystem build would make stdout null and silently empty. `Start-Process -WindowStyle
+Hidden` is what keeps it invisible.
+
+What it costs, what the contract costs, and what could not be verified through the UI are recorded
+in `notes/2026-12-04-media-port-measurements.md`.

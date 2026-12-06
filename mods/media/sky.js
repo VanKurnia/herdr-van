@@ -9,6 +9,7 @@
 import { div, PathBuilder, Background } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { palette, blend } from "./ui.js";
+import { makeAxis } from "./axis.js";
 
 const DOT = 4; // px: even, so a mark's centre lands on a whole pixel and no column is half-lit
 const GUTTER = 4; // half the row's 8 px gutter: `justify_between` adds its share beside each spacer
@@ -53,6 +54,14 @@ export class Sky {
     this.cols = 0;
     this.rows = 0;
     this.offX = 0; // the band's left offset: every mark is placed from it
+    this.colsWidth = 0; // the band's drawing width: the axis runs across it
+    this.axis = null; // the helper's band geometry as this row's axis, or null without one
+    this.geometryKey = null; // the edges the axis was built from, so an unchanged geometry is reused
+    this.posOf = null; // per column: its band position on the axis, or null without one
+    this.paletteKey = null; // what `palette` was built for: the theme and the band count
+    this.palette = null;
+    this.zoneKey = null; // what the zones' colours were built for
+    this.zones = null;
     this.used = []; // dots per column, the one reading the columns, the caps and the sparks share
     this.caps = []; // px height of each column's recent peak
     this.flash = []; // per column: 1 just after a spark lands there, fading
@@ -66,6 +75,86 @@ export class Sky {
     this.lastFrame = 0;
   }
 
+  // The axis the row draws on. Only a geometry that matches the bands the levels carry is trusted:
+  // a count that disagrees would place bands at frequencies nobody measured, and a band drawn the
+  // old way is better than a spectrum drawn at the wrong places. Without one the bands span the row
+  // by index, exactly as the row drew them before the axis existed.
+  setGeometry(hz, count) {
+    const usable =
+      Array.isArray(hz) &&
+      count > 1 &&
+      hz.length === count + 1 &&
+      // A real geometry: finite, strictly ascending, and a positive first edge — the axis is a ratio of
+      // the last edge to the first, so a first edge at or below zero has no log and would blank the
+      // row while handing the drawing non-finite coordinates.
+      hz[0] > 0 &&
+      hz.every((v, i) => Number.isFinite(v) && (i === 0 || v > hz[i - 1]));
+    if (usable) {
+      // Rebuilt only when an edge actually changed: the axis' identity is what the colour cache hangs
+      // off, so a new object every reading would rebuild the zones every reading.
+      const key = hz.join("|");
+      if (key !== this.geometryKey) {
+        this.geometryKey = key;
+        this.axis = makeAxis(hz);
+      }
+      return;
+    }
+    if (!this.axis || this.axis.bands !== count) {
+      this.axis = null;
+      this.geometryKey = null;
+    }
+  }
+
+  // The palette depends only on the theme and the band count, but a build is 84 colour blends and the
+  // row asks for one on every reading and another on every frame: build it when the theme changes.
+  paletteFor(n, t) {
+    const key = `${n}|${t.accent}|${t.background}`;
+    if (this.paletteKey !== key) {
+      this.paletteKey = key;
+      this.palette = palette(n, t);
+    }
+    return this.palette;
+  }
+
+  // The fractional band position at a pixel, or null where nothing was measured.
+  positionAt(x) {
+    if (!this.axis) return null;
+    const pos = this.axis.pos(this.axis.hzAt(x, this.colsWidth));
+    return pos ? pos.i + pos.t : null;
+  }
+
+  // The body and tip colours, one per zone: the palette mixed between the two bands the zone's middle
+  // column falls between, so the ramp follows the axis rather than the band index. A tip is lifted
+  // toward the ramp's own top colour, never toward white: white has no hue, and blending into it
+  // swings the hue at the dark end — a mauve dot at the left edge that drifts as the row is resized.
+  // Everything here changes only with the theme, the width or the geometry, so it is built then and
+  // reused on every frame the row is drawn.
+  zoneColors(n, t, cols, width) {
+    const key = `${n}|${cols}|${width}|${this.geometryKey ?? 0}|${t.accent}|${t.background}`;
+    if (this.zoneKey === key) return this.zones;
+    this.zoneKey = key;
+    const tone = this.paletteFor(n, t);
+    const lift = blend(t.accent, "#ffffff", 0.42);
+    const tipTone = Array.from({ length: n }, (_, i) => blend(tone(i), lift, 0.3));
+    // The palette steps by whole band, so a position between two bands mixes them.
+    const mix = (at) => (p) => {
+      const i = Math.min(n - 2, Math.max(0, Math.floor(p)));
+      return blend(at(i), at(i + 1), Math.min(1, Math.max(0, p - i)));
+    };
+    const toneAt = mix((i) => tone(i));
+    const tipAt = mix((i) => tipTone[i]);
+    const posOfZone = (z, count) => {
+      const mid = Math.round(((z + 0.5) / count) * (cols - 1));
+      const pos = this.posOf ? this.posOf[Math.min(cols - 1, Math.max(0, mid))] : null;
+      return pos ?? ((z + 0.5) / count) * (n - 1);
+    };
+    this.zones = {
+      body: Array.from({ length: BODY_ZONES }, (_, z) => toneAt(posOfZone(z, BODY_ZONES))),
+      tips: Array.from({ length: ZONES }, (_, z) => tipAt(posOfZone(z, ZONES))),
+    };
+    return this.zones;
+  }
+
   // How many dots each column stands for. One reading feeds everything: the columns draw from it,
   // the caps sink to it and the sparks leave from its top.
   measure(levels, { width, barH }, live) {
@@ -73,6 +162,7 @@ export class Sky {
     const cols = Math.max(8, Math.floor(width / PITCH_X));
     const rows = Math.max(2, Math.min(12, Math.floor((barH - BASE - PITCH_Y - 4) / PITCH_Y)));
     this.cols = cols;
+    this.colsWidth = width;
     this.rows = rows;
     // A vertical resize lowers `rows`: caps measured at the old height would hang above the band for
     // the seconds they take to sink into it. Clamp them to the new top row.
@@ -83,23 +173,64 @@ export class Sky {
     // remainder is split between the two sides, so the skyline is centred. The columns and the sparks
     // read this one offset, so a spark still lands on its column.
     this.offX = Math.max(0, Math.floor((width - ((cols - 1) * PITCH_X + DOT)) / 2));
+    // Where each band's centre sits on the axis, once per reading, and which column it belongs to. A
+    // band can be narrower than the column pitch — several of the low-mid ones are, around 300-650 Hz —
+    // so a column takes the band it falls in, raised by any louder band that belongs to it.
+    const centreX = this.axis
+      ? Array.from({ length: n }, (_, i) => this.axis.x(this.axis.centre(i), width))
+      : null;
+    // Every column's position, filled whether or not this reading is live: the zone colours read it on
+    // paused frames too, and a hole there would leave them on the band index.
+    this.posOf = this.axis
+      ? Array.from({ length: cols }, (_, c) => this.positionAt(this.offX + c * PITCH_X + DOT / 2))
+      : null;
+    // Every band belongs to the column nearest its centre, so a band can never fall between columns:
+    // at the grid's ends a centre sits just outside the drawn pitch, and a distance test would lose
+    // that band entirely.
+    const bandCol = this.axis
+      ? Array.from({ length: n }, (_, i) =>
+          Math.min(
+            cols - 1,
+            Math.max(0, Math.round((centreX[i] - this.offX - DOT / 2) / PITCH_X)),
+          ),
+        )
+      : null;
     this.used = Array.from({ length: cols }, (_, c) => {
       if (!live) return 1;
-      const p = (c / (cols - 1)) * (n - 1);
-      const i = Math.floor(p);
-      const a = levels[i] ?? 0;
-      const b = levels[Math.min(n - 1, i + 1)] ?? a;
-      const level = clamp01(a + (b - a) * (p - i)) ** LIFT * (1 + SWELL * this.pulse);
+      const x = this.offX + c * PITCH_X + DOT / 2;
+      let level;
+      if (!this.axis) {
+        // No geometry: the bands span the row by index, as the row drew them before the axis.
+        const p = (c / (cols - 1)) * (n - 1);
+        const i = Math.floor(p);
+        const a = levels[i] ?? 0;
+        const b = levels[Math.min(n - 1, i + 1)] ?? a;
+        level = a + (b - a) * (p - i);
+      } else {
+        const pos = this.posOf[c];
+        if (pos === null) return 0; // nothing was measured at this frequency
+        // The column stands for the band its own frequency falls in, raised by every louder band that
+        // belongs to it (see `bandCol`), so a band narrower than the pitch still reaches its level.
+        let peak = levels[Math.min(n - 1, Math.floor(pos))] ?? 0;
+        for (let i = 0; i < n; i += 1) {
+          const value = levels[i] ?? 0;
+          if (value > peak && bandCol[i] === c) peak = value;
+        }
+        level = peak;
+      }
+      const swell = clamp01(level) ** LIFT * (1 + SWELL * this.pulse);
       // No floor of one dot: a column with nothing in it is a gap, and gaps are what make a skyline
       // read as a spectrum instead of a row of equal bars.
-      return Math.round(clamp01(level) * rows);
+      return Math.round(clamp01(swell) * rows);
     });
   }
 
   // Called on every new level reading (about 21 Hz, on the row's clock): how tall the columns are,
   // where the caps are, and what to throw.
-  read(levels, playing, { width, barH, t, key = null }) {
+  read(levels, playing, { width, barH, t, key = null, hz = null }) {
     const live = playing && levels.length > 1;
+    // The helper's band geometry becomes the row's axis, when it matches the bands in this reading.
+    this.setGeometry(hz, levels.length);
     // A new track is measured from scratch: the voices' baselines are that song's, not the last one's.
     if (key !== this.track) {
       this.track = key;
@@ -221,8 +352,19 @@ export class Sky {
     const s = this.sparks.find((p) => p.state === "idle");
     if (!s) return;
     const n = levels.length;
+    // Always fractional: a spark leaves from inside a band, not from a register.
     const band = voice.from + Math.random() * (voice.to - voice.from);
-    const columnOf = (b) => Math.round((b / (n - 1)) * (this.cols - 1));
+    // The same map the columns use, backwards: a band position becomes the column it stands in.
+    const columnOf = this.axis
+      ? (pos) => {
+          const x = this.axis.x(this.axis.centre(pos), this.colsWidth);
+          return Math.min(
+            this.cols - 1,
+            Math.max(0, Math.round((x - this.offX - DOT / 2) / PITCH_X)),
+          );
+        }
+      : (pos) =>
+          Math.min(this.cols - 1, Math.max(0, Math.round((pos / (n - 1)) * (this.cols - 1))));
     const from = columnOf(band);
     const to = Math.min(this.cols - 1, Math.max(0, from + pick([-3, -2, -1, 1, 2, 3])));
     const offX = this.offX ?? 0; // the same shift the columns are drawn at
@@ -243,7 +385,7 @@ export class Sky {
     );
     s.x1 = offX + to * PITCH_X;
     s.y1 = barH - BASE - Math.max(0, heightOf(this.used[to]));
-    s.color = palette(n, t)(band);
+    s.color = this.paletteFor(n, t)(band);
     s.bright = blend(s.color, "#ffffff", 0.35); // the newest event is the brightest thing on screen
   }
 
@@ -273,7 +415,9 @@ export class Sky {
     const cols = this.cols;
     const offX = this.offX;
     const paint = globalThis.window; // the only draw surface the kit exposes for paths
-    const tone = palette(n, t);
+    // A zone's colour is the palette mixed between the two bands its middle column falls between, so
+    // the ramp follows the axis rather than the band index.
+    const zones = this.zoneColors(n, t, cols, width);
     const out = [];
     // The columns, the caps and the flashes are drawn as a few shared paths — one per colour zone for
     // the columns, one each for the caps and the flashes — rather than one element per dot.
@@ -285,7 +429,7 @@ export class Sky {
     const baseline = barH - BASE;
     for (let c = 0; c < cols; c++) {
       const dots = this.used[c] ?? 1;
-      const h = heightOf(dots);
+      const h = heightOf(dots) || 0; // never a non-finite coordinate: that is a failed render
       const x = offX + c * PITCH_X + DOT / 2;
       const zone = Math.min(ZONES - 1, Math.floor((c / Math.max(1, cols - 1)) * ZONES));
       const body = Math.min(BODY_ZONES - 1, Math.floor((c / Math.max(1, cols - 1)) * BODY_ZONES));
@@ -337,7 +481,7 @@ export class Sky {
       if (!path) continue;
       const away = Math.abs((z + 0.5) / BODY_ZONES - 0.5) * 2;
       const edge = (live ? 1 : 0.3) * (1 - 0.45 * away * away);
-      const color = tone(((z + 0.5) / BODY_ZONES) * (n - 1));
+      const color = zones.body[z];
       const shade = /^#[0-9a-fA-F]{6}$/.test(color) ? color : "#ffffff";
       out.push(
         paint
@@ -354,7 +498,7 @@ export class Sky {
     for (let z = 0; z < ZONES; z += 1) {
       const path = tips[z];
       if (!path) continue;
-      const color = blend(tone(((z + 0.5) / ZONES) * (n - 1)), "#ffffff", 0.3);
+      const color = zones.tips[z];
       out.push(
         paint
           .paint_path(path.build(), color)

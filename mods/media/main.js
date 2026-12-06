@@ -371,6 +371,7 @@ export default class Media extends View {
           ...this.geom(),
           t: theme(),
           key: this.clockKey,
+          hz: Array.isArray(this.state?.band_hz) ? this.state.band_hz : null,
         });
         this.breathe();
       } finally {
