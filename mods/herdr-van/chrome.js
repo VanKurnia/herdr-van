@@ -3,13 +3,13 @@ import { h_flex, v_flex } from "gpui-base";
 import { theme, run, props, window, updates, exec, readTextFile, watchFolder, appHome, shared, setShared, checking } from "herdr";
 import { claimSidebarHover, findBlock, narrow, onSidebar, toggleSidebar } from "./lib.js";
 
-// The GIF's window is owned by its own launcher block (the invisible `gif` entry in this layout's
-// `floating` array), because a window cannot hold the button that opens it — the mod does not exist
-// while the window is closed. All this button does is flip the flag both of them read: the launcher
-// opens and closes the window from it. The window only ever reads the flag, so the chip's colour
-// answers "is it up" and neither copy can fight the other.
-function toggleGif() {
-  setShared("floating-gif.on", shared("floating-gif.on") === false);
+// The GIF windows are owned by their own launcher block (the invisible `gif` entry in this
+// layout's `floating` array), because a window cannot hold the button that opens it — the mod
+// does not exist while the windows are closed. This button only asks for the chooser, which is
+// the same dialog the palette opens: pick one clip or ten, and the launcher opens a window for
+// each. "Hide all" lives in the chooser, next to the list it belongs to.
+function openGifChooser() {
+  run("mod.open", { name: "floating-gif" });
 }
 
 // The footer's transport slot: three 26 px buttons wide, and the same width when it shows the clock, so
@@ -143,12 +143,12 @@ export default class Chrome {
         .hover(s => s.bg(t.hover).text_color(t.foreground))
         .on_click(() => run("layout.toggle", { id: "media" }))
         .child(svg("mods/media/audio-lines.svg").size(14));
-      const gifOn = shared("floating-gif.on") !== false; // absent means the launcher shows it
+      const floating = shared("floating-gif.on") === true; // absent means nothing chosen yet
       const gifButton = h_flex().id("gif-toggle").size(28).flex_none().flex().items_center().justify_center().rounded(8)
-        .text_color(gifOn ? t.accent : t.muted).cursor_pointer()
-        .tooltip(gifOn ? "Put the GIF away" : "Float a GIF from custom-dir")
+        .text_color(floating ? t.accent : t.muted).cursor_pointer()
+        .tooltip(floating ? "Choose which GIFs float" : "Float GIFs from custom-gif")
         .hover(s => s.bg(t.hover).text_color(t.foreground))
-        .on_click(() => toggleGif())
+        .on_click(() => openGifChooser())
         .child(svg("mods/floating-gif/icon.svg").size(14));
       const gear = h_flex().id("settings").size(28).flex_none().flex().items_center().justify_center().gap(4).rounded(8)        .text_color(t.muted)
         .hover(s => s.bg(t.hover).text_color(t.foreground)).cursor_pointer()

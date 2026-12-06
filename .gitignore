@@ -10,3 +10,6 @@ __pycache__/
 
 # Advisor plans: local scratch, not part of the build.
 .plans/
+
+# Built by tools/gif-frames.
+target/

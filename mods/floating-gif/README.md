@@ -1,110 +1,76 @@
 # Floating GIF
 
-A GIF that hangs on the window with no card, border or background around it, so the
-character looks like it is standing on your terminal. Drag it anywhere, resize it from its
-right edge, bottom edge or bottom-right corner, right-click for the previous GIF in the folder,
-and put it away from the button at the left of the sidebar's footer.
+Clips from `custom-gif/` that hang on the window with no card, border or background around
+them. Pick one, or ten: each plays at its own frame delays, is draggable and resizable, and
+remembers where you left it.
 
-![the GIF floating over a terminal](preview.png)
+Herdr's image loader draws one file per frame, so a clip becomes PNG frames once and those are
+played. Frames live in `custom-gif/play-cache/<clip>/` (git ignored) and are produced by
+`data/floating-gif/bin/gif-frames.exe` the first time a clip is shown. A folder that already has
+`frames.json` is used as it is; delete a clip's folder to regenerate it.
+
+![clips floating over a terminal](preview.png)
 
 ## What you see
 
-- The GIF, and nothing else: no panel, no frame, no tint behind it. A hairline border
-  appears only while the pointer is on it.
-- The footer gains one button beside the now-playing toggle, using the image-play icon. It
-  is drawn in the accent colour while the GIF is up and in the muted colour while it is
-  away, so it answers "is it up" rather than "what did I click last".
-- The box is transparent, so whatever is behind the GIF shows between its pixels. That is
-  the point of `frame: "none"` — the only overlay in this build that draws no card.
+- The button beside the now-playing toggle opens **the chooser**: every `.gif` in `custom-gif/`
+  with a thumbnail, a tick for each one already floating, and a footer saying `pick at least one`
+  until you do.
+- **Show N** opens a window per ticked clip; **Hide all** closes them; Escape closes the chooser
+  and changes nothing.
+- A floating clip is the drawing alone. A hairline and a × appear only while the pointer is on it.
 
 ## How it behaves
 
-- **Drag**: press anywhere on the GIF and drag. The press goes to the window, which moves
-  and stays where you drop it (the app remembers the spot by the window's key).
-- **Resize**: hover the right edge, the bottom edge, or the bottom-right corner — the
-  pointer becomes a resize arrow and dragging follows across the whole window; any release
-  ends it. The three handles are always mounted (6 px edges, 12 px corner), so the edge is
-  grabbable on the first approach; only their cursor shows. The box grows from its
-  top-left, which is where the window is anchored, so the right and bottom sides are the
-  ones that move. Free on both axes, between 56 and 900 px, kept per machine. The aspect
-  follows the GIF's own until you first drag.
-- **Right-click**: the previous GIF in `custom-dir/`, alphabetically, wrapping. This is the
-  chooser; there is no dialog because the folder already is one.
-- **The ×** (top-right, on hover) closes it and puts the footer button back to off.
-- **The footer button** opens and closes it.
-- Dropping a GIF into the folder while it is open makes it appear: the folder is watched.
-- No GIFs yet: a small placeholder says which folder to drop one into.
+- **Play**: frames advance on the clip's own delays from `frames.json`; a paused or hidden window
+  keeps its timer and resumes where it was.
+- **Drag**: press a clip and drag; its window moves and stays where it is dropped, per clip.
+- **Resize**: the right edge, the bottom edge, or the bottom-right corner. 96 to 900 px per
+  clip, kept per clip. Both axes follow the clip's ratio, so the art keeps its shape inside that
+  range; a ratio too extreme to fit is pinned to the nearest size.
+- **Right-click a clip** returns it to its source width (capped at 240 px, floored at 96 px, ratio
+  kept) and saves it.
+- **×** takes that one clip off the desktop; **Hide all** or *Floating GIF: hide them all* in the
+  palette clears them.
+- **New clips**: drop a `.gif` into `custom-gif/` and it appears in the chooser. A chosen clip
+  whose file is deleted is dropped from the choice by the launcher, which lists the folder.
+- A new clip is placed in a 4-per-row grid rather than the exact center, so ten of them do not
+  pile up. Once placed, it stays where it was dropped.
 
 ## Built from
 
-Two roles in one `View`, the way a launcher/window pair works here:
+Three roles in one `View`, because Herdr instantiates a mod's default export only:
 
-- **The launcher** is the invisible `gif` block this layout has in its root `floating`
-  array (`{"id":"gif","content":{"mod":"floating-gif"},"edge":"bottom","align":"start"}`).
-  It renders an empty `div` — so the floating block itself draws no frame — and it owns the
-  window: a 300 ms timer opens `openOverlay({ mod: "floating-gif", kind: "window",
-  frame: "none", key: "floating-gif", keep: true })` while `shared("floating-gif.on")` says
-  show, and closes it when that says hide. The window cannot be opened from `init`, because
-  `init` runs inside a render and a window cannot be created then; the first tick is what
-  opens it.
-- **The window** (the copy with `props().overlay`) is the GIF itself. It only ever *reads*
-  the flag, never writes it on mount or teardown: writing it from both copies made them
-  argue — a window torn down on its way to being replaced set the flag off, the launcher
-  closed it, and the pair flickered.
-- `mods/herdr-van/chrome.js` holds the footer button, which only flips
-  `shared("floating-gif.on")`. The window does not exist while it is closed, so the button
-  cannot live there.
-- `frames.py`, run once per GIF through `exec("python", …)`: `image()` draws a GIF's first
-  frame and nothing else, so the frames are cut into one PNG each. Sampling keeps ~12 fps
-  of the GIF's own timeline and the per-frame delay is the average, so the loop lasts as
-  long as the GIF's does (13.94 s against 13.87 s for the smoke test — what gifler calls
-  compensating for render delays).
-- **Three images, not one.** A window that draws only the current frame blanks on every
-  change: the host paints the box before the next PNG is ready — measured at 12 blanks in 24
-  captures, and 0 in 20 once the frame before and after are painted alongside the visible
-  one. They must stay at **zero opacity**: the background is keyed out, so neighbours painted
-  at full opacity showed through it as a ghost of the next pose (up to 17 % of the box, two
-  characters on screen in one capture).
-- **Transparency**: most GIFs are a character on a flat colour with no alpha at all — the
-  smoke-test GIF had 100 % opaque pixels. The extractor flood fills that colour from the
-  border, keeping same-coloured pixels *inside* the drawing (an outline, a black sock), and
-  feathers the edge. A GIF that already has alpha keeps it untouched. A frame that asks for
-  0 or 10 ms is played for 100 ms, as browsers do.
-- **Where the size lives**: `shared("floating-gif.size")`, not localStorage. localStorage is
-  keyed by a copy's own props, and a window's props carry its unique overlay id — so every
-  open read and wrote a different store, and the size never survived being put away.
-- Cache: `data/floating-gif/<slug>/` — one PNG per frame plus `index.json`, keyed by the
-  GIF's size, mtime and the width it was cut at. It is **not** under `custom-dir/`, because
-  that folder is watched: writing 164 PNGs into it retriggers the watch and races the cut
-  against itself. Reopening costs one python start, not another cut. Deleting the folder is
-  safe.
-- Four palette entries. Show/hide goes through the launcher, which is the copy that always
-  exists. Next GIF, reset the size and re-cut the frames act on the *open window*, so the
-  last three are titled "(while the GIF is shown)" — with the window hidden there is no
-  frame to move to and nothing to resize, and they do nothing.
+- **The launcher** — no `props().file`, no overlay — is the invisible `gif` block in the layout's
+  root `floating` array. Its render compares the pick with what it last opened; when that changes
+  it closes dropped windows and opens one per chosen clip. Windows cannot be created during a
+  render, so the work runs in a spawned task.
+- **The chooser** — any copy with an overlay — is the dialog. `mod.open`, the palette and the
+  footer button all land there.
+- **A window** — `props().file` — is one clip: `ensurePlayback` gives it the clip's width, height,
+  frame paths and delays, then `cx.timer.after(delay)` advances the frame. The next and previous
+  frames are drawn at zero opacity underneath so the host already holds their textures. Its own
+  size lives in `floating-gif.size.<file name>`.
+- `cache.js` reads `play-cache/<clip>/frames.json` and, only when that is missing, runs
+  `gif-frames <clip.gif> <out-dir>` before reading it. The manifest carries `width`, `height` and
+  `{name, delay}` per frame, so the mod parses no GIF bytes itself.
+- `store.js` holds the shared keys (`on`, `picked`, `size.<file name>`) and the folder listing.
+- `tools/gif-frames` is the generator, built with `cargo build --release` and copied to
+  `data/floating-gif/bin/gif-frames.exe`: `image`'s `GifDecoder` composited frames written as PNG
+  through `PngEncoder`, plus the manifest. 40 frames at 484×484 take about 0.6 s and 3.7 MB.
 
 ## Watch out
 
-- **It costs real CPU while it plays.** Every frame is a repaint of the whole window:
-  about +8 points of one core at 12 fps, measured interleaved against the same window with
-  the GIF closed. A full-window repaint is ~7 ms, of which this mod's own render is a
-  fraction. `FPS` is one constant in the extractor call — 25 fps would roughly double it.
-- `python` with Pillow, and scipy for the flood fill, must be on PATH. If either is
-  missing the window says so instead of drawing an empty box.
-- The first cut of a long GIF takes ~20 s, once per file; the placeholder says "Cutting …".
-- The window closes on a layout switch; `keep: true` brings it back with the layout.
-- Frames are cut at 240 px wide, so enlarging past that is soft. Raise `CELL_W` in
-  `main.js` for a sharper big one.
-- The box is anchored at its top-left, so the left and top edges deliberately do not
-  resize: dragging those would move the window's own edge, which the app owns.
-- `custom-dir/` is yours: it is not part of the repo, so your GIFs stay out of git.
+- A window closes on a layout switch; the launcher reopens the chosen clips when the layout comes
+  back. A clip window closed by something other than this mod returns on the next pick change.
+- Regenerating a clip means deleting its folder under `custom-gif/play-cache/`; a changed `.gif`
+  with an existing folder is not detected.
+- `custom-gif/` is yours: it is not part of the repo, so your clips stay out of git.
 
 ## Done when
 
-- The footer button opens a GIF with no card behind it, and the terminal text shows
-  between its pixels.
-- Dragging moves it; the right edge, the bottom edge and the corner resize it; both survive
-  a restart.
-- Right-click moves to the previous GIF in `custom-dir/`.
-- It does not flicker: capturing 24 frames in a row never shows the box empty.
+- The footer button opens the chooser listing what is in `custom-gif/`, with thumbnails.
+- Ticking two and pressing **Show 2** puts two animated clips on screen, each draggable and
+  resizable on its own; **Hide all** removes them.
+- Each clip keeps its ratio and its own size across restarts.
 - `herdr-app check mods/floating-gif` passes and `herdr-app status` has no errors.
