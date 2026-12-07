@@ -56,8 +56,9 @@ each mod, and switches to `herdr-van`. (It's the same "tell your agent" line
 herdr.dev puts on its own layout pages.)
 
 **Rather do it yourself?** Copy `layouts/`, `mods/`, `themes/`,
-`backgrounds/`, `custom-icons/` and `programs.json` into `~/.config/herdr-app`,
-add the [three keys](#keys), then run `layout.switch` to `herdr-van`.
+`backgrounds/`, `custom-icons/`, `custom-gif/` and `programs.json` into
+`~/.config/herdr-app`, add the [three keys](#keys), then run `layout.switch` to
+`herdr-van`.
 
 Use real copies, **not symlinks** — Herdr's asset loader doesn't follow them, so
 the icons and the background silently go missing.
@@ -110,7 +111,8 @@ Empty (`""`) shows your username instead. Hovering the name always shows
 For whoever maintains it: the live Herdr home is the source of truth. Editing
 there and committing here is the flow, so the hook at `.githooks/pre-commit`
 runs `tools/sync-from-live.ps1` and then stages **only** what the sync writes —
-`mods/`, `layouts/`, `themes/`, `backgrounds/`, `custom-icons/` and
+`mods/`, `layouts/`, `themes/`, `backgrounds/`, `custom-icons/`,
+`custom-gif/` and
 `programs.json`. Nothing else is staged, so a stray file shows up in
 `git status` instead of riding along unread; commit it yourself if it belongs.
 The hook is tracked (unlike a file in `.git/hooks/`) so the rule is reviewable.

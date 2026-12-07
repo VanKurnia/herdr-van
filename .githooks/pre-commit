@@ -7,4 +7,4 @@
 set -e
 repo="$(git rev-parse --show-toplevel)"
 pwsh -NoProfile -File "$repo/tools/sync-from-live.ps1" >/dev/null
-git add -A -- mods layouts themes backgrounds custom-icons programs.json
+git add -A -- mods layouts themes backgrounds custom-icons custom-gif programs.json

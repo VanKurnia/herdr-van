@@ -44,6 +44,15 @@ foreach ($m in @('herdr-van', 'herdr-tui-prefix', 'herdr-filechanges', 'media', 
   }
 }
 
+# Clips for the floating-gif mod. The source GIFs are content the layout ships with, so they travel
+# with the repo; play-cache/ beside them is what tools/gif-frames writes and stays out of both.
+$gifs = Join-Path $HerdrHome 'custom-gif'
+if (Test-Path $gifs) {
+  Get-ChildItem $gifs -File -Filter '*.gif' | ForEach-Object {
+    Copy-Real $_.FullName (Join-Path $repo "custom-gif\$($_.Name)")
+  }
+}
+
 # Layout, theme, backdrop, icon, program overrides.
 # herdr-van-config.json is deliberately NOT synced: it is personal.
 foreach ($f in @('layouts\herdr-van.json', 'themes\tokyo-night.json', 'backgrounds\tokyo-grid.png', 'custom-icons\pi.svg', 'programs.json')) {
