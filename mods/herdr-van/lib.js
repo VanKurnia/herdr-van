@@ -111,6 +111,10 @@ export const avatar = (fill, name, ink, icon, size = 24) => h_flex().size(size).
 export const spaceAvatar = (t, s, icons, size = 24) =>
   avatar(spaceFill(t, s), s.name, t.background, icons?.get(s.id) ?? null, size);
 
+// The name a folder goes by: its last segment, on Windows too. A workspace record saved before a
+// space's name came from spaces() has none of its own, and a blank row says nothing at all.
+export const folderName = (path) => (path ?? "").replace(/[\\/]+$/, "").split(/[\\/]/).pop() || "";
+
 // A row's tree connector, drawn as hairlines over it: a stem at each nesting column, running
 // the row's full height to reach the sibling below and stopping at its own branch on the last
 // child, so a run of rows closes instead of running on. `lines` holds one entry per level:

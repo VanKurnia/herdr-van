@@ -38,7 +38,7 @@ const TICK_STALE_S = 15; // the helper ticks every second
 const LAUNCH_GRACE_MS = 10000; // a fresh helper needs a few seconds to import winrt and tick
 const STALE_RETRIES = 2; // relaunches before a helper that is up but wedged is reported
 const OFFLINE_AFTER = 2; // failed launches before the row says why it is empty
-const PROTOCOL_V = 1; // the state.json shape this mod reads; mirrors store.py's PROTOCOL_V
+const PROTOCOL_V = 2; // the state.json shape this mod reads; mirrors store.py's PROTOCOL_V
 const AUDIO_WHY = "audio: "; // marks a reason the audio thread published, so a launcher's is never mistaken for one
 // levels.json is the stream; tick, beat, cmd and helper.lock are pulses nothing here acts on.
 const STATE_FILES = /^(state\.json|cover-[0-9a-f-]+\.png)$/;

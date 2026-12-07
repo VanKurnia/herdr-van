@@ -53,7 +53,7 @@ from levels import (  # noqa: E402
 )
 from store import Writer  # noqa: E402
 
-POLL_S = 1.0
+POLL_S = 0.5  # a track change is only as precise as this, and that is the anchor when the player has no clock
 CMD_POLL_S = 0.15  # how soon a transport click reaches the player
 LOCK_STALE_S = 15.0  # a lock older than this with no living owner may be taken over
 PLAYBACK = {
@@ -106,6 +106,13 @@ async def sample(writer, manager):
     # The row publishes the size it draws the art at; when that changes, re-encode from the bytes
     # already in hand rather than shipping one fixed size for every sidebar width and zoom.
     writer.sync_art()
+    # Firefox (and so YouTube Music in Zen) publishes the track and the playback state to Windows but
+    # never a position: Firefox reports end_time but not position/last_updated, so that timeline is the
+    # all-zero one. `anchored` says whether there is a clock at all, so a reader can tell "at 0:00" from
+    # "we don't know where the player is" rather than syncing lyrics to a fabricated time.
+    started = timeline.start_time.total_seconds() > 0
+    epoch = timeline.last_updated_time.timestamp()
+    known = timeline.end_time.total_seconds() > 0 and not (timeline.position.total_seconds() == 0 and epoch <= 0)
     writer.publish(
         {
             "session": True,
@@ -116,9 +123,17 @@ async def sample(writer, manager):
             "playing": writer.playing,
             "app": session.source_app_user_model_id or "",
             "cover": writer.cover,
-            # Zeros when the player reports no timeline, which is the row's cue to hide the clock.
-            "pos": int(timeline.position.total_seconds()),
-            "dur": int(timeline.end_time.total_seconds()),
+            # Seconds, with decimals: a line lands on its own beat, not on the whole second.
+            "pos": round(timeline.position.total_seconds(), 2),
+            "dur": round(timeline.end_time.total_seconds(), 2),
+            "rate": float(session.get_playback_info().playback_rate or 1.0),
+            "anchored": known,
+            # When this track first appeared, epoch ms, or 0 when this helper did not see it start.
+            "started": writer.started_ms,
+            # The player's own timestamp for `pos`, so a reader interpolates from when the number was
+            # taken, not from when it arrived.
+            "posAt": int(epoch * 1000) if epoch > 0 else 0,
+            "stamp": int(time.time() * 1000),
         }
     )
 

@@ -8,7 +8,7 @@
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, ScrollHandle } from "gpui-base";
 import { closeOverlay, panes, props, run, spaces, theme } from "herdr";
-import { avatar, framed, nameLine, sectionTitle, spaceAvatar, spaceIcons, treeLines } from "./lib.js";
+import { avatar, folderName, framed, nameLine, sectionTitle, spaceAvatar, spaceIcons, treeLines } from "./lib.js";
 import { list, openWorkspace } from "./workspace.js";
 
 const LIST_MAX = 560;
@@ -182,8 +182,10 @@ export default class Jump extends View {
         return card(r, spaceAvatar(t, r.s, icons, 32), r.s.name, r.s.folder ?? "", dot(r.s.status), false);
       }
       if (r.kind === "saved") {
+        // A record saved from an unnamed space carries no name of its own; its folder stands in.
+        const name = r.rec.name || folderName(r.rec.folder);
         const tabs = `${r.rec.tabs.length} tab${r.rec.tabs.length === 1 ? "" : "s"} · closed`;
-        return card(r, avatar(t.dim, r.rec.name, t.chrome, r.rec.icon, 32), r.rec.name, tabs,
+        return card(r, avatar(t.dim, name, t.chrome, r.rec.icon, 32), name, tabs,
           div().text_size(11).text_color(t.accent).child("open"), true);
       }
       // A tab hangs under its space's card the way a runner does: a hairline elbow, then it.

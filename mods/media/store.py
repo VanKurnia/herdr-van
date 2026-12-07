@@ -6,7 +6,7 @@ import os
 import time
 
 BEAT_STALE_S = 90.0  # the mod beats every 10 s
-PROTOCOL_V = 1  # state.json's shape; bump when a field is renamed or removed
+PROTOCOL_V = 2  # state.json's shape; bump when a field is renamed or removed
 LEVELS_EVERY_S = 0.030  # the publish floor: longer than the 23.2 ms hop on purpose, so one write per two analyses (21.5 Hz). Measured interleaved against 0.018: 20.1 % against 22.5 % of a core, and no picture anyone can tell apart at ten rows of dots.
 COMMANDS = {"prev", "toggle", "next"}
 REPLACE_TRIES = 5  # a rename can lose to a reader on Windows; 4 waits of 20 ms ride it out
@@ -116,6 +116,27 @@ class Writer:
         self.art_cut = 0.0  # how much of the art's top that encode was told the poster hides
         self.art_span = 1.0  # how much of the art's height that encode was told the poster shows
         self.audio_note = None  # why the audio path last failed, or None
+        # When the track the player reports first appeared, epoch ms; 0 when this process did not see it
+        # start. A player with no timeline (YouTube Music in Firefox reports none) leaves this the only
+        # clock there is, and it outlives a helper restart, so it is seeded from the state on disk.
+        self.started_ms = 0
+        self.previous_start = self._previous_start()  # (key, started) of the track on disk, or None
+
+    def _previous_start(self):
+        """(key, started_ms) of the track already on disk, or None.
+
+        A body from an older schema is not trusted: its start may have been invented by a helper that
+        came up mid-song. Only a start this code wrote is one the process actually watched.
+        """
+        try:
+            with open(os.path.join(self.dir, "state.json"), encoding="utf-8") as fh:
+                body = json.load(fh)
+            if body.get("v") == PROTOCOL_V and body.get("started"):
+                key = (body.get("title", ""), body.get("artist", ""), body.get("album", ""), body.get("app", ""))
+                return (key, int(body["started"]))
+        except Exception:
+            pass
+        return None
 
     def stopping(self):
         # Written by the mod, never by this process.
@@ -267,6 +288,15 @@ class Writer:
         """
         if key == self.cover_key:
             return False
+        # A helper restart is not a restart of the song; a track met on the very first poll was not seen
+        # to start, so it publishes no start at all rather than a guess at the elapsed time.
+        if self.previous_start and self.previous_start[0] == key:
+            self.started_ms = self.previous_start[1]
+        elif self.cover_key is None:
+            self.started_ms = 0
+        else:
+            self.started_ms = int(time.time() * 1000)
+        self.previous_start = (key, self.started_ms) if self.started_ms else None
         self.cover_key = key
         self.cover_fresh = False
         self.cover_settle = time.monotonic() + settle_s
