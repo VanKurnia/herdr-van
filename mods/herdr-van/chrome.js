@@ -1,7 +1,7 @@
 import { div, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { theme, run, props, window, updates, exec, readTextFile, watchFolder, appHome, shared, setShared, checking } from "herdr";
-import { claimSidebarHover, findBlock, narrow, onSidebar, toggleSidebar } from "./lib.js";
+import { findBlock, narrow, toggleSidebar } from "./lib.js";
 
 // The GIF windows are owned by their own launcher block (the invisible `gif` entry in this
 // layout's `floating` array), because a window cannot hold the button that opens it — the mod
@@ -37,6 +37,10 @@ export default class Chrome {
     // pointer is away and the prev / play-pause / next buttons while it is on it: one slot, two faces,
     // so the buttons cost no width when they are not wanted.
     this.transportHover = false;
+    // Whether the pointer is on the brand's own row. Its buttons are drawn only then, so the top-left
+    // corner stays a logo and a name until the person reaches for it, and the sidebar below never
+    // makes them appear.
+    this.blockHover = false;
     // Nothing can be waiting for a prefix key at start: a crash mid-prefix
     // leaves the flag set, and the badge would stay lit forever.
     if (props()?.part === "footer") {
@@ -161,7 +165,6 @@ export default class Chrome {
         .child(svg(`mods/herdr-van/icons/option.svg`).size(11).flex_none())
         .child("Prefix");
       return v_flex().id("sidebar-footer").size_full().border_t(1).border_color(t.border).px(8).justify_center()
-        .on_hover(claimSidebarHover("footer"))
         .child(h_flex().w_full().items_center().gap(2)
           .when(!collapsed, el => el.child(nowPlaying))
           .when(!collapsed, el => el.child(gifButton))
@@ -173,14 +176,19 @@ export default class Chrome {
           .when(armed && !collapsed, el => el.child(badge))
           .when(Boolean(transport) && !armed && !collapsed, el => el.child(transport)));
     }
-    // The brand's buttons are drawn only while the pointer is on the sidebar.
-    const side = onSidebar();
+    // The brand's buttons are drawn only while the pointer is on the brand's own row: the search and
+    // the sidebar toggle belong to this corner, not to the whole sidebar.
+    const pointed = this.blockHover === true;
     const macos = window()?.platform === "macos";
     // The rail has room for one mark: the logo, which becomes the sidebar's toggle
-    // while the pointer is on the sidebar. On macOS the traffic lights fill that row.
-    const railLogo = collapsed && !macos && !side;
+    // while the pointer is on the brand. On macOS the traffic lights fill that row.
+    const railLogo = collapsed && !macos && !pointed;
     return h_flex().id("sidebar-brand").size_full().pl(collapsed ? 0 : 14).pr(collapsed ? 0 : 10).gap(4).items_center().text_size(13.5)
-      .on_hover(claimSidebarHover("brand"))
+      .on_hover((on, cx) => {
+        if (on === this.blockHover) return;
+        this.blockHover = on;
+        cx.notify();
+      })
       .when(collapsed, el => el.justify_center())
       .when(macos && !collapsed, el => el.pl(76))
       .when(!collapsed, el => el.child(h_flex().flex_1().gap(8).items_center()
@@ -188,8 +196,8 @@ export default class Chrome {
         .child(svg(`mods/herdr-van/icons/terminal.svg`).size(20).text_color(t.accent))
         .child(div().font_semibold().text_color(t.foreground).child(this.brandHover ? "Herdr" : this.brandName()))))
       .when(railLogo, el => el.child(svg(`mods/herdr-van/icons/terminal.svg`).size(20).text_color(t.accent)))
-      .when(side && !collapsed, el => el.child(this.button("search", svg("mods/herdr-van/icons/search.svg").size(15), () => run("mod.open", { name: "picker" }))))
+      .when(pointed && !collapsed, el => el.child(this.button("search", svg("mods/herdr-van/icons/search.svg").size(15), () => run("mod.open", { name: "picker" }))))
       // On the macOS rail the traffic lights fill the row, so the `b` key unfolds it there.
-      .when(side && !(collapsed && macos), el => el.child(this.button("sidebar-toggle", svg("mods/herdr-van/icons/sidebar.svg").size(15), toggleSidebar)));
+      .when(pointed && !(collapsed && macos), el => el.child(this.button("sidebar-toggle", svg("mods/herdr-van/icons/sidebar.svg").size(15), toggleSidebar)));
   }
 }

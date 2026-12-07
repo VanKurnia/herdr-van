@@ -5,7 +5,7 @@
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle } from "gpui-base";
 import { spaces, machines, panes, run, openOverlay, exec, hc, theme, shared, setShared, watchFolder, window, notify } from "herdr";
-import { avatar, claimSidebarHover, folderName, framed, hidden, nameLine, narrow, onSidebar, place, spaceAvatar, spaceColors, spaceFill, spaceIcons, icon, leadingEmoji, sectionTitle, treeLines } from "./lib.js";
+import { avatar, folderName, framed, hidden, nameLine, narrow, place, spaceAvatar, spaceColors, spaceFill, spaceIcons, icon, leadingEmoji, sectionTitle, treeLines } from "./lib.js";
 import { readDoc, snapshotDoc, saveSpace, saveAuto, adoptNames, signature, list, writeList, liveRecords, MODE, dropRecord, openWorkspace } from "./workspace.js";
 import { procsOf, liveByAddress, syncProcs, stopProc, forgetProc, rerunProc } from "./runner.js";
 import { listIcons, pickerHeight } from "./iconPicker.js";
@@ -66,6 +66,10 @@ export default class Spaces {
     this.over = null;
     this.hoverRow = null;
     this.hoverSub = null; // the runner under the pointer, inside hoverRow's card
+    // The surfaces of this section the pointer can be on, each with its own hover. The header's two
+    // buttons are drawn while any of them holds it, so they belong to the spaces section and not to
+    // the sidebar. See pointAt().
+    this.pointed_on = { section: false, header: false, list: false };
     this.machines = [];
     // A damaged value is dropped rather than thrown: losing the folded machines is cheap, losing
     // the sidebar is not.
@@ -81,6 +85,21 @@ export default class Spaces {
     // Brings the process records up to date with the core; it writes shared state
     // only when something changed, and that write is what redraws the rows.
     cx.timer.every(2000, (cx) => { if (hidden()) return; cx.spawn(() => syncProcs()); });
+  }
+
+  // Hover, as the section needs it. A hover reaches an element through the hitboxes over it, and
+  // this section is three of them stacked: a card's above the list's, the list's above the section's.
+  // Each surface therefore reports for itself — the `.hover(s => s)` on the header row and the list is
+  // what gives them a hitbox at all — and the header's buttons follow their union, so moving between
+  // a card, the gap beside it and the header never reads as having left.
+  pointAt(part, on, cx) {
+    if (this.pointed_on[part] === on) return;
+    const was = this.pointed();
+    this.pointed_on[part] = on;
+    if (this.pointed() !== was) cx.notify();
+  }
+  pointed() {
+    return this.pointed_on.section || this.pointed_on.header || this.pointed_on.list || this.hoverRow !== null;
   }
 
   checkNew(cx) {
@@ -691,15 +710,20 @@ export default class Spaces {
       if (this.activeAt >= 0) this.scroll.scroll_to_item(this.activeAt);
     }
     return v_flex().id("sidebar-spaces").size_full().min_h(0).text_size(13)
-      .on_hover(claimSidebarHover("spaces"))
+      .hover(s => s) // a hitbox, so the section can report the pointer: see pointAt()
+      .on_hover((on, cx) => this.pointAt("section", on, cx))
       .child(h_flex().h(31).pl(10).pr(10).items_center().text_color(t.accent)
+        .hover(s => s) // a hitbox, so the header can report the pointer: see pointAt()
+        .on_hover((on, cx) => this.pointAt("header", on, cx))
         .when(!collapsed, el => el.child(sectionTitle(t, {
           label: "Spaces",
           tone: t.accent,
           icon: "mods/herdr-van/icons/monitor.svg",
-          right: onSidebar() ? h_flex().gap(4).items_center().child(modeBtn).child(add) : null,
+          right: this.pointed() ? h_flex().gap(4).items_center().child(modeBtn).child(add) : null,
         }))))
       .child(v_flex().flex_1().min_h(0).px(8).pb(14).overflow_y_scrollbar().mode("always").track_scroll(this.scroll)
+        .on_hover((on, cx) => this.pointAt("list", on, cx))
+        .hover(s => s)
         .on_mouse_up("left", (_e, cx) => { this.pressed = null; this.over = null; cx.notify(); })
         // A block above growing, or the window resizing, shrinks this list and can push the active
         // space out without changing which space is active.

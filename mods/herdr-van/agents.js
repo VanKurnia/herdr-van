@@ -6,7 +6,7 @@
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle, InputState, Input } from "gpui-base";
 import { agents, terminals, panes, focused, spaces, run, theme, shared, setShared, setAgentOrder, openOverlay, closeOverlay, props } from "herdr";
-import { claimSidebarHover, hidden, narrow, icon, menuCard, spaceColors, spaceFill, sectionTitle, treeLines } from "./lib.js";
+import { hidden, narrow, icon, menuCard, spaceColors, spaceFill, sectionTitle, treeLines } from "./lib.js";
 
 // Drops the status glyph, spinner and separator an agent puts before its title, and Codex's
 // `[ ! ]` mark; stops at an opening bracket so a bracketed title keeps it, and keeps a
@@ -97,6 +97,9 @@ export default class Agents {
     this.scroll = ScrollHandle.new();
     this.scrolled = null; // the row last revealed
     this.headHover = false; // the pointer on the section's own header
+    // The surfaces the pointer can be on inside this section, each reporting its own hover; the
+    // header's sort button shows while any of them holds it. See pointAt().
+    this.pointed_on = { section: false, header: false, list: false };
     // Each agent's last state and when it changed (ms), kept across restarts. A damaged value is
     // dropped rather than thrown: losing the ages is cheap, losing the list is not.
     try { this.changed = JSON.parse(localStorage.getItem("changed") ?? "{}"); } catch { this.changed = {}; }
@@ -288,6 +291,21 @@ export default class Agents {
     // Idle: a ring; done: a dot.
     if (a.status === "idle") return div().size(7).mx(3).flex_none().rounded(4).border(1.5).border_color(t.idle ?? t.dim);
     return div().size(7).mx(3).flex_none().rounded(4).bg(a.status === "done" ? color : t.dim + "00");
+  }
+
+  // Hover, as the section needs it: a hover reaches an element through the hitboxes over it, and a
+  // card's sits above the list's, which sits above the section's. Each surface therefore reports for
+  // itself — the `.hover(s => s)` on the header and the list is what gives them a hitbox, and the
+  // header keeps one while the sort button is away — and the button follows their union, so moving
+  // between a row, the gap beside it and the header never reads as having left.
+  pointAt(part, on, cx) {
+    if (this.pointed_on[part] === on) return;
+    const was = this.pointed();
+    this.pointed_on[part] = on;
+    if (this.pointed() !== was) cx.notify();
+  }
+  pointed() {
+    return this.pointed_on.section || this.pointed_on.header || this.pointed_on.list;
   }
 
   render(cx) {
@@ -594,7 +612,8 @@ export default class Agents {
       .border_t(1)
       .border_color(this.headHover ? t.border : "#00000000")
       .text_size(13)
-      .on_hover(claimSidebarHover("agents"))
+      .hover(s => s) // a hitbox, so the section can report the pointer: see pointAt()
+      .on_hover((on, cx) => this.pointAt("section", on, cx))
       .when(!collapsed, (el) =>
         el.child(
           h_flex()
@@ -605,29 +624,34 @@ export default class Agents {
             .flex_none()
             .items_center()
             .text_color(t.accent)
+            .hover(s => s) // a hitbox, so the header can report the pointer: see pointAt()
             .on_hover((on, cx) => {
               this.headHover = on;
+              this.pointAt("header", on, cx);
               cx.notify();
             })
             .child(sectionTitle(t, {
               label: "Agents",
               tone: t.accent,
               icon: "mods/herdr-van/icons/robot.svg",
-              right: div()
+              right: this.pointed() ? div()
                 .id("ag-sort")
                 .text_size(11)
                 .text_color(t.dim)
                 .hover((s) => s.text_color(t.foreground))
                 .on_click(() => openOverlay({ mod: "herdr-van", kind: "popup", width: 200, height: 140, props: { menu: "sort" } }))
                 .tooltip(`Sort agents: ${sort.label}`)
-                .child(svg(`mods/herdr-van/icons/${sort.icon}.svg`).size(14)),
+                .child(svg(`mods/herdr-van/icons/${sort.icon}.svg`).size(14)) : null,
             })),
         ),
       )
       .when(list.length === 0 && !collapsed, (el) =>
         el.child(div().px(12).text_size(12).text_color(t.dim).child("No agent status yet. Agents show up here when they report their status. Older versions and agents inside tmux may not.")),
       )
-      .child(v_flex().id("ag-list").flex_1().min_h(0).px(collapsed ? 0 : 8).overflow_y_scrollbar().mode("always").track_scroll(this.scroll).children(rows))
+      .child(v_flex().id("ag-list").flex_1().min_h(0).px(collapsed ? 0 : 8).overflow_y_scrollbar().mode("always").track_scroll(this.scroll)
+        .hover(s => s) // a hitbox, so the list can report the pointer: see pointAt()
+        .on_hover((on, cx) => this.pointAt("list", on, cx))
+        .children(rows))
       // A strip under the list: the rail's prefix indicator, the option glyph in accent
       // while a prefix waits and nothing otherwise. The brand row at the top carries
       // the sidebar's toggle, so this strip is the indicator alone.

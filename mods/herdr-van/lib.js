@@ -36,14 +36,9 @@ export const park = (cx, ms) => new Promise((done) => cx.timer.after(ms, done));
 // copies of this mod, so the answer has to travel through shared state; each part
 // claims it by name and clears only its own claim, so moving from one part to the
 // next never reads as having left the sidebar.
-export const onSidebar = () => shared("sidebar.hover") != null;
-
-// A write re-renders every part, so only a real change is written.
-export const claimSidebarHover = (part) => (on) => {
-  const now = shared("sidebar.hover");
-  const next = on ? part : now === part ? null : now;
-  if (next !== now) setShared("sidebar.hover", next);
-};
+// (Retired: the brand's buttons and the spaces header's now follow their own block's hover,
+// so nothing needs the sidebar-wide answer. Kept out rather than dead: a write here redraws
+// every copy of the mod, which is the one cost this file exists to keep down.)
 
 // To the rail (on macOS wide enough for the traffic lights), or back to the width it had.
 export function toggleSidebar() {
