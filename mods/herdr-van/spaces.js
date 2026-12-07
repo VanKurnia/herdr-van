@@ -5,8 +5,8 @@
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle } from "gpui-base";
 import { spaces, machines, panes, run, openOverlay, exec, hc, theme, shared, setShared, watchFolder, window, notify } from "herdr";
-import { avatar, claimSidebarHover, framed, hidden, nameLine, narrow, onSidebar, place, spaceAvatar, spaceColors, spaceFill, spaceIcons, icon, leadingEmoji, sectionTitle, treeLines } from "./lib.js";
-import { readDoc, snapshotDoc, saveSpace, saveAuto, signature, list, writeList, liveRecords, MODE, dropRecord, openWorkspace } from "./workspace.js";
+import { avatar, claimSidebarHover, folderName, framed, hidden, nameLine, narrow, onSidebar, place, spaceAvatar, spaceColors, spaceFill, spaceIcons, icon, leadingEmoji, sectionTitle, treeLines } from "./lib.js";
+import { readDoc, snapshotDoc, saveSpace, saveAuto, adoptNames, signature, list, writeList, liveRecords, MODE, dropRecord, openWorkspace } from "./workspace.js";
 import { procsOf, liveByAddress, syncProcs, stopProc, forgetProc, rerunProc } from "./runner.js";
 import { listIcons, pickerHeight } from "./iconPicker.js";
 
@@ -559,8 +559,9 @@ export default class Spaces {
     // section titles above it.
     const head = h_flex().id("workspace-head").h(24).flex_none().px(2).items_center().text_color(t.accent)
       .child(collapsed ? "" : sectionTitle(t, { label: "Saved", tone: t.accent, icon: "mods/herdr-van/icons/floppy.svg" }));
-    // A stored workspace reads as a card too, saying only its name: it is not running,
-    // so there is nothing true to put beside it.
+    // A stored workspace says only its name: it is not running, so there is nothing true to put
+    // beside it. One saved before names came from spaces() carries none, so its folder stands in.
+    const stored = (r) => r.name || folderName(r.folder);
     const row = (r) => collapsed
       ? h_flex()
         .id(`workspace-${r.id}`)
@@ -569,7 +570,7 @@ export default class Spaces {
         .hover(s => s.bg(t.hover))
         .on_click((_e, cx) => openWorkspace(r, cx))
         .on_hover((on, cx) => this.setHover("hoverRow", `workspace-${r.id}`, on, cx))
-        .child(avatar(t.dim, r.name, t.chrome, r.icon))
+        .child(avatar(t.dim, stored(r), t.chrome, r.icon))
       : v_flex()
         .id(`workspace-${r.id}`)
         .mb(5).flex_none()
@@ -582,8 +583,8 @@ export default class Spaces {
             .p(5)
             .gap(8)
             .items_center()
-            .child(framed(t, avatar(t.dim, r.name, t.chrome, r.icon, 32)))
-            .child(nameLine(t, r.name, t.muted, this.hoverRow === `workspace-${r.id}`, () => h_flex().gap(2).items_center()
+            .child(framed(t, avatar(t.dim, stored(r), t.chrome, r.icon, 32)))
+            .child(nameLine(t, stored(r), t.muted, this.hoverRow === `workspace-${r.id}`, () => h_flex().gap(2).items_center()
               .child(rowButton(t, `workspace-icon-${r.id}`, "square-pen", "Icon", (cx) =>
                 this.pickIcon({ record: r.id, name: r.name, icon: r.icon, fill: t.dim }, cx)))
               .child(rowButton(t, `workspace-forget-${r.id}`, "x", "Forget this workspace", (cx) => { dropRecord(r.id); this.clearHover(cx); }))).flex_1()),
@@ -662,6 +663,8 @@ export default class Spaces {
     this.icons = spaceIcons();
     // Keeps shared "space.colors" in step; the rows read it through spaceFill.
     spaceColors();
+    // ...and fills a workspace record that was saved from an unnamed space, while it is live.
+    adoptNames();
     // Both header buttons are 22×22: a box sized from its label plus padding is
     // never square, so the size comes from .size(), never from the glyph.
     const mode = shared(MODE) ?? "active";

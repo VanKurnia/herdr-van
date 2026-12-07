@@ -82,8 +82,11 @@ function copyRoot(root, ps) {
   return { type: root.type, children: (root.children ?? []).map((c) => copyRoot(c, ps)) };
 }
 
-// Every live space's shape, keyed by space id: name and folder from the doc,
-// named/machine/active from spaces() (live-only; the doc has no such fields).
+// Every live space's shape, keyed by space id: name and folder from the space as it is now,
+// named/machine/active from spaces() (live-only; the doc has no such fields). The doc's `name`
+// is null for a space nobody named and its `folder` is where the space was made, not where its
+// terminals are now, so spaces() answers both first and the doc is only the fallback: otherwise
+// saving an unnamed space stored "" and the reopen went back to the folder it started in.
 export function snapshotDoc(doc) {
   const sp = spaces();
   const ps = panes();
@@ -92,9 +95,9 @@ export function snapshotDoc(doc) {
     if (!s || !s.id) continue;
     const live = sp.find((x) => x.id === s.id);
     out[s.id] = {
-      name: s.name,
+      name: live?.name || s.name || "",
       named: live?.named ?? false,
-      folder: s.folder,
+      folder: live?.folder || s.folder || null,
       machine: live?.machine ?? null,
       tabs: (s.tabs ?? []).map((t) => {
         const lt = live?.tabs?.find((x) => x.id === t.id);
@@ -139,6 +142,26 @@ export async function saveSpace(spaceId) {
   const rec = record(snap, { id: records[at]?.id, auto: false, live: spaceId, icon: records[at]?.icon ?? null });
   writeList({ v: 1, records: at < 0 ? [...records, rec] : records.map((r, i) => (i === at ? rec : r)) });
   return { id: rec.id };
+}
+
+// A workspace saved while its space was unnamed kept the doc's empty name, and the folder the
+// space was made in rather than where it is now. A record still attached to a live space can be
+// filled in from that space, once — written only when something actually differs, and only while
+// the space is here to ask.
+export function adoptNames() {
+  const byId = new Map(spaces().map((s) => [s.id, s]));
+  const records = list().records;
+  let changed = false;
+  const next = records.map((r) => {
+    const live = r.live != null ? byId.get(r.live) : null;
+    if (!live) return r;
+    const name = r.name || live.name || "";
+    const folder = live.folder || r.folder;
+    if (name === r.name && folder === r.folder) return r;
+    changed = true;
+    return { ...r, name, folder };
+  });
+  if (changed) writeList({ v: 1, records: next });
 }
 
 // Keep spaces that vanished as automatic workspaces, newest first, at most
