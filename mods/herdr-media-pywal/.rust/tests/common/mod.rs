@@ -29,10 +29,19 @@ pub fn tests_dir() -> PathBuf {
 }
 
 /// Run `python -c <code>` with the mod folder importable; returns stdout.
+///
+/// The home's `vendor/` goes first on the import path: an interpreter's own site-packages can hold
+/// a PIL whose compiled part does not match it, and that import wins the race otherwise.
 pub fn python(code: &str) -> Result<String, String> {
+    let vendor = repo_root().join("vendor");
+    let path = match std::env::var("PYTHONPATH") {
+        Ok(existing) if !existing.is_empty() => format!("{};{existing}", vendor.display()),
+        _ => vendor.display().to_string(),
+    };
     let out = Command::new("python")
         .arg("-c")
         .arg(code)
+        .env("PYTHONPATH", path)
         .current_dir(pywal_py_dir())
         .output()
         .map_err(|e| format!("cannot run python: {e}"))?;

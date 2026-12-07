@@ -14,7 +14,9 @@ use windows::Storage::Streams::{DataReader, InputStreamOptions, IRandomAccessStr
 use crate::contract::{Action, Commands, Msg};
 use crate::cover::{CoverState, TrackKey};
 
-pub const POLL_S: f64 = 1.0;
+/// A track change is only as precise as the poll, and this poll is the anchor when the player
+/// publishes no clock of its own.
+pub const POLL_S: f64 = 0.5;
 /// How soon a transport click reaches the player.
 pub const CMD_POLL_S: f64 = 0.15;
 /// A player call that has not answered by now is abandoned, so a wedged player cannot freeze the
@@ -28,8 +30,11 @@ struct Sampled {
     album: String,
     app: String,
     status: &'static str,
-    pos: i64,
-    dur: i64,
+    pos: f64,
+    dur: f64,
+    pos_at: i64,
+    anchored: bool,
+    rate: f64,
     thumb: Option<Vec<u8>>,
 }
 
@@ -144,6 +149,11 @@ fn sample(ctx: &SessionCtx, manager: &SessionManager, cover: &mut CoverState) {
             );
             record.insert("pos".into(), Value::from(info.pos));
             record.insert("dur".into(), Value::from(info.dur));
+            record.insert("rate".into(), Value::from(info.rate));
+            record.insert("anchored".into(), Value::Bool(info.anchored));
+            record.insert("posAt".into(), Value::from(info.pos_at));
+            record.insert("started".into(), Value::from(cover.started_ms()));
+            record.insert("stamp".into(), Value::from(crate::contract::now_ms()));
         }
     }
     let _ = ctx.tx.send(Msg::State(record));
@@ -182,13 +192,24 @@ fn read(manager: &SessionManager, thumb_due: bool) -> Result<Option<Sampled>, St
         .map_err(|err| err.to_string())?
         .join()
         .map_err(|err| err.to_string())?;
-    let status = match session.GetPlaybackInfo().and_then(|info| info.PlaybackStatus()) {
+    let playback = session.GetPlaybackInfo().map_err(|err| err.to_string())?;
+    let status = match playback.PlaybackStatus() {
         Ok(status) => playback_status(status.0),
         Err(err) => return Err(err.to_string()),
     };
+    // A player that reports no rate is playing at 1x.
+    let rate = playback
+        .PlaybackRate()
+        .ok()
+        .and_then(|reference| reference.Value().ok())
+        .filter(|rate| *rate != 0.0)
+        .unwrap_or(1.0);
     let timeline = session.GetTimelineProperties().map_err(|err| err.to_string())?;
-    let pos = timeline.Position().map(|span| span.duration / 10_000_000).unwrap_or(0);
-    let dur = timeline.EndTime().map(|span| span.duration / 10_000_000).unwrap_or(0);
+    let (pos, dur, pos_at, anchored) = clock(
+        timeline.Position().map(|span| span.duration).unwrap_or(0),
+        timeline.EndTime().map(|span| span.duration).unwrap_or(0),
+        timeline.LastUpdatedTime().map(|when| when.universal_time).unwrap_or(0),
+    );
     let title = props.Title().map(|text| text.to_string_lossy().trim().to_string()).unwrap_or_default();
     let artist = props.Artist().map(|text| text.to_string_lossy().trim().to_string()).unwrap_or_default();
     let album = props.AlbumTitle().map(|text| text.to_string_lossy().trim().to_string()).unwrap_or_default();
@@ -204,7 +225,33 @@ fn read(manager: &SessionManager, thumb_due: bool) -> Result<Option<Sampled>, St
         None
     };
     let key = (title.clone(), artist.clone(), album.clone(), app.clone());
-    Ok(Some(Sampled { key, title, artist, album, app, status, pos, dur, thumb }))
+    Ok(Some(Sampled { key, title, artist, album, app, status, pos, dur, pos_at, anchored, rate, thumb }))
+}
+
+/// The row's place on the player's timeline: seconds with decimals, the player's own timestamp for
+/// `pos` as Unix epoch milliseconds, and whether the player publishes a clock at all.
+///
+/// A player reports 100-ns ticks since 1601. One that reports metadata but no position — some
+/// browser players — hands back an all-zero timeline, which is not the same as a track parked at
+/// 0:00, so `anchored` says which of the two this is.
+pub fn clock(pos_ticks: i64, end_ticks: i64, updated_ticks: i64) -> (f64, f64, i64, bool) {
+    let pos = round2(pos_ticks as f64 / TICKS_PER_S);
+    let dur = round2(end_ticks as f64 / TICKS_PER_S);
+    let pos_at = if updated_ticks > 0 {
+        (updated_ticks - EPOCH_OFFSET_TICKS) / 10_000
+    } else {
+        0
+    };
+    let anchored = dur > 0.0 && !(pos == 0.0 && pos_at <= 0);
+    (pos, dur, pos_at, anchored)
+}
+
+const TICKS_PER_S: f64 = 10_000_000.0;
+/// 100-ns ticks between 1601-01-01, the tick count's own epoch, and 1970-01-01.
+const EPOCH_OFFSET_TICKS: i64 = 116_444_736_000_000_000;
+
+fn round2(value: f64) -> f64 {
+    (value * 100.0).round() / 100.0
 }
 
 fn playback_status(code: i32) -> &'static str {

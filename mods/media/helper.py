@@ -110,7 +110,6 @@ async def sample(writer, manager):
     # never a position: Firefox reports end_time but not position/last_updated, so that timeline is the
     # all-zero one. `anchored` says whether there is a clock at all, so a reader can tell "at 0:00" from
     # "we don't know where the player is" rather than syncing lyrics to a fabricated time.
-    started = timeline.start_time.total_seconds() > 0
     epoch = timeline.last_updated_time.timestamp()
     known = timeline.end_time.total_seconds() > 0 and not (timeline.position.total_seconds() == 0 and epoch <= 0)
     writer.publish(

@@ -15,7 +15,9 @@ use serde_json::{Map, Value};
 use crate::dsp;
 
 pub const BEAT_STALE_S: f64 = 90.0;
-pub const PROTOCOL_V: u32 = 1;
+/// The `state.json` body's shape. The row refuses any other version rather than drawing a payload
+/// whose fields it does not know.
+pub const PROTOCOL_V: u32 = 2;
 // One write per analysis, not on a timer: the analysis lands every 23 ms (RATE / CHUNK) and the mod
 // draws at 30 fps, so a time gate only made the two clocks beat against each other — measured 27
 // writes/s from a 23 ms gate, against 43/s when each analysis publishes itself.
@@ -36,6 +38,14 @@ fn band_hz() -> Value {
             .map(|edge| Value::from(((*edge as f64) * bin * 10.0).round() / 10.0))
             .collect(),
     )
+}
+
+/// Now in Unix epoch milliseconds: the body's `stamp`, and the start of a track, share this unit.
+pub fn now_ms() -> i64 {
+    SystemTime::now()
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .map(|elapsed| elapsed.as_millis() as i64)
+        .unwrap_or(0)
 }
 
 /// The exclusive lock's file is read by the launcher, so it cannot be opened deny-read.
@@ -310,7 +320,8 @@ impl Writer {
     /// The whole state body, with the audio thread's verdict riding along.
     ///
     /// The audio thread never writes `state.json` itself: two writers would each overwrite the
-    /// other's body, blanking the row every time one of them fired.
+    /// other's body, blanking the row every time one of them fired. A session body carries `stamp`,
+    /// so it changes every poll and the dedupe below covers the no-session body.
     fn publish(&mut self, record: &StateBody) {
         let mut body = record.clone();
         body.insert("v".into(), Value::from(PROTOCOL_V));

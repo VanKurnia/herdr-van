@@ -4,8 +4,8 @@ param([int]$Seconds = 20)
 
 # $home is read-only in PowerShell, hence the trailing underscore.
 $home_ = Join-Path $env:USERPROFILE '.config\herdr-app'
-$helper = Get-CimInstance Win32_Process -Filter "Name='pythonw.exe' OR Name='python.exe'" -ErrorAction SilentlyContinue |
-  Where-Object { $_.CommandLine -like '*media*helper.py*' } | Select-Object -First 1
+$helper = Get-CimInstance Win32_Process -Filter "Name='media-helper.exe'" -ErrorAction SilentlyContinue |
+  Select-Object -First 1
 $app = Get-Process -Name 'herdr-app' -ErrorAction SilentlyContinue
 $h0 = if ($helper) { (Get-Process -Id $helper.ProcessId).TotalProcessorTime.TotalSeconds } else { $null }
 $a0 = ($app | ForEach-Object { $_.TotalProcessorTime.TotalSeconds } | Measure-Object -Sum).Sum

@@ -403,8 +403,10 @@ build): `src/lib.rs` holds the DSP (`dsp.rs`), the file contract (`contract.rs`)
 is argument parsing, the lock and thread startup; `tests/` compares against the reference and
 `tools/gen_levels_vectors.py` regenerates the golden vectors from it.
 
-Build and deploy (from `mods/media/.rust/`), on `cargo 1.100.1` / `rustc 1.100.1`,
-`stable-x86_64-pc-windows-msvc`, edition 2021:
+Build and deploy (from `mods/media/.rust/`), on `cargo 1.100.1` / `rustc 1.100.1`, the
+**`x86_64-pc-windows-gnu`** host — there is no MSVC toolchain here; scoop's `gcc` links it. rustup
+owns the toolchain (`scoop install rustup-gnu`, then `rustup default stable-x86_64-pc-windows-gnu`),
+edition 2021:
 
 ```powershell
 $env:CARGO_TARGET_DIR = "$PWD\..\..\..\data\media\build"
@@ -414,12 +416,15 @@ Copy-Item "$env:CARGO_TARGET_DIR\release\media-helper.exe" ..\..\..\data\media\b
 
 The exe ships to `data/media/bin/media-helper.exe`, beside `state.json` and the covers, so the mod
 folder stays text-only and the hot-reload watcher never sees a multi-megabyte binary. `cargo test
---release` and `cargo clippy --release --all-targets -- -D warnings` are the gates; `herdr-app check
+--release` and `cargo clippy --release --all-targets -- -D warnings` are the gates (clippy is a
+rustup component, not part of the compiler's own install); `herdr-app check
 mods/media` must pass after any change to `helper.js` or `launch.ps1`.
+
+One field deliberately differs from the reference: `posAt` is true UTC epoch milliseconds, from the
+timeline's tick count. `helper.py` converts `last_updated_time` with `.timestamp()`, and the
+projection hands back a naive datetime, so the reference reads UTC as local time. The reader treats
+it as UTC.
 
 The binary keeps the **console subsystem** on purpose: `launch.ps1` prints the pid on stdout, and a
 `windows`-subsystem build would make stdout null and silently empty. `Start-Process -WindowStyle
 Hidden` is what keeps it invisible.
-
-What it costs, what the contract costs, and what could not be verified through the UI are recorded
-in `notes/2026-12-04-media-port-measurements.md`.

@@ -271,6 +271,24 @@ pub fn art_wanted(dir: &Path) -> (u32, f64, f64) {
 /// The track the published cover belongs to.
 pub type TrackKey = (String, String, String, String);
 
+/// The start this process may adopt from the body already on disk.
+///
+/// Only a body of this schema is trusted: an older one's start may have been invented by a helper
+/// that came up mid-song, and a start of zero means whoever wrote it did not watch the track begin.
+fn previous_start(dir: &Path) -> Option<(TrackKey, i64)> {
+    let body = std::fs::read_to_string(dir.join("state.json")).ok()?;
+    let parsed: serde_json::Value = serde_json::from_str(&body).ok()?;
+    if parsed.get("v").and_then(serde_json::Value::as_u64) != Some(u64::from(crate::contract::PROTOCOL_V)) {
+        return None;
+    }
+    let started = parsed.get("started").and_then(serde_json::Value::as_i64)?;
+    if started <= 0 {
+        return None;
+    }
+    let field = |name: &str| parsed.get(name).and_then(serde_json::Value::as_str).map(str::to_owned);
+    Some(((field("title")?, field("artist")?, field("album")?, field("app")?), started))
+}
+
 /// Cover bookkeeping: the track it belongs to, the bytes behind it, and the size it was encoded at.
 pub struct CoverState {
     dir: PathBuf,
@@ -281,6 +299,8 @@ pub struct CoverState {
     settle_at: Option<Instant>,
     art: (u32, f64, f64),
     path: Option<String>,
+    started_ms: i64,
+    previous_start: Option<(TrackKey, i64)>,
 }
 
 impl CoverState {
@@ -294,11 +314,19 @@ impl CoverState {
             settle_at: None,
             art: (0, 0.0, 1.0),
             path: None,
+            started_ms: 0,
+            previous_start: previous_start(dir),
         }
     }
 
     pub fn path(&self) -> Option<&str> {
         self.path.as_deref()
+    }
+
+    /// When the current track first appeared, in epoch milliseconds, or 0 when this process did not
+    /// watch it begin.
+    pub fn started_ms(&self) -> i64 {
+        self.started_ms
     }
 
     /// Adopt the track the player reports, and open its window for late art: a player publishes the
@@ -308,6 +336,19 @@ impl CoverState {
         if self.key.as_ref() == Some(&key) {
             return;
         }
+        // A helper restart is not a restart of the song, so a start already on disk is kept. A track
+        // met on the first poll was not seen to begin, and publishes no start rather than a guess.
+        let first = self.key.is_none();
+        self.started_ms = match &self.previous_start {
+            Some((known, started)) if *known == key => *started,
+            _ if first => 0,
+            _ => crate::contract::now_ms(),
+        };
+        self.previous_start = if self.started_ms > 0 {
+            Some((key.clone(), self.started_ms))
+        } else {
+            None
+        };
         self.key = Some(key);
         self.fresh = false;
         self.settle_at = Some(Instant::now() + Duration::from_secs_f64(COVER_SETTLE_S));

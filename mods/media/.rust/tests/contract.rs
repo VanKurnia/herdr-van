@@ -77,7 +77,7 @@ fn state_is_deduped_and_carries_the_audio_note() {
     writer.apply(Msg::State(record.as_object().unwrap().clone()));
     let first = std::fs::read_to_string(dir.join("state.json")).unwrap();
     let parsed: serde_json::Value = serde_json::from_str(&first).unwrap();
-    assert_eq!(parsed["v"], 1);
+    assert_eq!(parsed["v"], 2);
     assert!(parsed["audio"].is_null());
     assert_eq!(parsed["title"], "a track");
 

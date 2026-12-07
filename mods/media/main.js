@@ -1,8 +1,10 @@
 // Now playing, for the bottom of the sidebar: cover art, title and artist, over
 // a small live spectrum.
 //
-// The WinRT and loopback-audio work lives in helper.py, started once as a hidden
-// background process; this mod only reads what it publishes. Each file has one
+// The WinRT and loopback-audio work lives in the Rust helper in `.rust/`, built to
+// `data/media/bin/media-helper.exe` and started once as a hidden background process;
+// this mod only reads what it publishes. `helper.py` beside it is the reference the
+// Rust was ported from, not something that runs. Each file has one
 // writer, because herdr's file write is a read-modify-write that needs the
 // content it expects to find:
 //   helper -> state.json, levels.json, tick, cover-*.png

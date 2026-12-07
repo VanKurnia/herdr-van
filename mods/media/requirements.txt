@@ -1,15 +1,8 @@
-# Read by tools/sync-from-live.ps1, which installs every mod's requirements into one shared
-# ~/.config/herdr-app/vendor/ that each Python entry point puts on sys.path.
+# Installed by tools/sync-from-live.ps1 into the shared ~/.config/herdr-app/vendor/, which
+# tools/gen_levels_vectors.py puts on sys.path before importing them.
 #
-# Pinned rather than ranged: the winrt namespace packages are a projection generated per release,
-# and a newer one is not a drop-in for the DLLs the others were built against. The `4!` is those
-# packages' epoch — pip rejects the bare number, and its own error is the only place that says so.
-winrt-runtime==4.2.0
-winrt-Windows.Foundation==4!10.0.28000.2957
-winrt-Windows.Foundation.Collections==4!10.0.28000.2957
-winrt-Windows.Media.Control==4!10.0.28000.2957
-winrt-Windows.Storage==4!10.0.28000.2957
-winrt-Windows.Storage.Streams==4!10.0.28000.2957
-soundcard==0.4.6
+# The helper that runs is the Rust binary in .rust/, so nothing here is a runtime dependency: these
+# are what regenerates the DSP golden vectors. The pywal mod pins the same two, so one copy serves
+# both, and its parity tests are the other reader.
 numpy==2.5.5
 Pillow==13.0.0

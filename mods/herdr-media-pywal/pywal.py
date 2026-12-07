@@ -37,12 +37,11 @@ from pathlib import Path
 
 # numpy and Pillow are not importable from every interpreter this can be started with (the scoop
 # python's own build is newer than the wheels installed for it), so the shared vendor/ at the home
-# root — where tools/sync-from-live.ps1 installs every mod's requirements — is read first, and the
-# media mod's own folder after it, where an older hand install put the same two packages.
+# root — where tools/sync-from-live.ps1 installs every mod's requirements — is read first.
 MODS = Path(__file__).resolve().parents[1]
-for _vendor in reversed((MODS.parent / "vendor", MODS / "media" / "vendor")):
-    if _vendor.is_dir() and str(_vendor) not in sys.path:
-        sys.path.insert(0, str(_vendor))
+VENDOR = MODS.parent / "vendor"
+if VENDOR.is_dir() and str(VENDOR) not in sys.path:
+    sys.path.insert(0, str(VENDOR))
 
 import numpy as np  # noqa: E402
 from PIL import Image  # noqa: E402
