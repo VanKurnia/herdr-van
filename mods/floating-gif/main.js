@@ -235,8 +235,8 @@ export default class FloatingGif extends View {
       .id("gif-close")
       .absolute().right(10).top(4).size(20)
       .items_center().justify_center()
-      .rounded(999).bg(t.surface).text_color(t.muted)
-      .hover((s) => s.bg(t.hover).text_color(t.foreground))
+      .rounded(999).bg(t.surface).text_color(t.accent)
+      .hover((s) => s.bg(t.accent).text_color(t.accent_foreground))
       .cursor_pointer()
       .on_mouse_down("left", (_event, cx) => cx.stop_propagation())
       .on_click(() => this.shut())
@@ -301,7 +301,7 @@ export default class FloatingGif extends View {
       })
       .child(this.picture())
       .when(this.hover, (el) =>
-        el.child(div().id("gif-edge").absolute().top(0).left(0).w(this.w).h(this.h).border(1).border_color(t.border)),
+        el.child(div().id("gif-edge").absolute().top(0).left(0).w(this.w).h(this.h).border(1).border_color(t.accent)),
       )
       .child(this.gripEast())
       .child(this.gripSouth())
