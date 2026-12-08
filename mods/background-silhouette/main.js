@@ -13,7 +13,7 @@
 import { View } from "gpui-kit";
 import * as nfs from "fs/promises";
 import {
-  appHome, checking, exec, layout, nextCommand, notify, readTextFile, shared, theme, watchFolder,
+  appHome, checking, exec, layout, nextCommand, notify, props, readTextFile, shared, theme, watchFolder,
   window as appWindow, writeTextFile,
 } from "herdr";
 
@@ -87,6 +87,7 @@ export default class BackgroundSilhouette extends View {
     this.lastAccent = null; // the accent the picture in place was painted in
     this.lastImage = null; // the path this mod last wrote into the node
     this.lastBackdrop = null; // the theme's background behind it
+    this.lastLook = null; // aspect, art, inset and the two look knobs the last run used
     this.previous = undefined; // what the node's background was before the first overwrite
     this.dirty = true; // nothing painted since start, or something asked for a repaint
     this.disabled = localStorage.getItem(FLAG) === "1";
@@ -117,17 +118,29 @@ export default class BackgroundSilhouette extends View {
     cx.spawn((cx) => this.observe(cx));
   }
 
+  // Read live, not once: the person can edit this block's props in the layout and the picture follows
+  // without a restart.
+  get p() {
+    return props() ?? this.props;
+  }
+
   get node() {
-    return this.props.node ?? NODE;
+    return this.p.node ?? NODE;
   }
 
   get aspect() {
-    const aspect = Number(this.props.aspect);
+    const aspect = Number(this.p.aspect);
     return Number.isFinite(aspect) && aspect > 0 ? aspect : ASPECT;
   }
 
   get art() {
-    return this.props.art ?? ART;
+    return this.p.art ?? ART;
+  }
+
+  // Everything that changes the generated picture. Any change here is a repaint, even when the accent
+  // and the backdrop are the same as last time.
+  get look() {
+    return [this.aspect, this.art, this.p.inset, this.p.opacity, this.p.fade].join("|");
   }
 
   artFile() {
@@ -173,7 +186,7 @@ export default class BackgroundSilhouette extends View {
     const accent = theme().accent;
     const backdrop = theme().background;
     const current = imageOf(node);
-    if (!this.dirty && accent === this.lastAccent && backdrop === this.lastBackdrop && current === this.lastImage) {
+    if (!this.dirty && this.look === this.lastLook && accent === this.lastAccent && backdrop === this.lastBackdrop && current === this.lastImage) {
       return;
     }
 
@@ -195,14 +208,16 @@ export default class BackgroundSilhouette extends View {
     ];
     // The look lives in the helper's defaults — light polarity, 0.80, a 40% bottom fade — so only a
     // person tuning those knobs ever puts them on the command line.
-    if (Number.isFinite(Number(this.props.opacity))) args.push("--opacity", String(this.props.opacity));
-    if (Number.isFinite(Number(this.props.fade))) args.push("--fade-bottom", String(this.props.fade));
+    if (Number.isFinite(Number(this.p.opacity))) args.push("--opacity", String(this.p.opacity));
+    if (Number.isFinite(Number(this.p.fade))) args.push("--fade-bottom", String(this.p.fade));
+    if (Number.isFinite(Number(this.p.inset))) args.push("--inset", String(this.p.inset));
 
     const result = await this.generate(args);
     await this.editLayout(name, result.rel);
     this.lastAccent = accent;
     this.lastBackdrop = backdrop;
     this.lastImage = result.rel;
+    this.lastLook = this.look;
     this.dirty = false;
 
     if (Number(result.mean_alpha) < 0.05) {
