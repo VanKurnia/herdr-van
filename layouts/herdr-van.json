@@ -198,7 +198,8 @@
           "node": "work-body",
           "aspect": 1.54,
           "insetX": -0.02,
-          "insetY": 0.15
+          "insetY": 0.15,
+          "opacity": 0.25
         }
       },
       "edge": "bottom",
