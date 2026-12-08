@@ -16,6 +16,20 @@ function openGifChooser() {
 // swapping between the two faces moves nothing else in the row.
 const TRANSPORT_W = 78;
 
+// The brand's underline: the six swatches fastfetch prints along its bottom edge, in the theme's own
+// colours (black and white are left out — they vanish on both appearances). Drawn as the three-lights
+// dots a window corner wears, they sit in 6 px of a 46 px row, so they add no height and move nothing
+// under them. The 2 px inset is the font's left side bearing: the row starts at the first glyph's ink,
+// not at the text box's edge.
+const ANSI_SWATCHES = ["ansi1", "ansi2", "ansi3", "ansi4", "ansi5", "ansi6"];
+const ansiUnderline = (t) => h_flex().id("brand-ansi").h(6).ml(2).gap(8).items_center()
+  .children(ANSI_SWATCHES.map((c, i) => div().id(`brand-ansi-${i}`).size(6).flex_none().rounded_full().bg(t[c] ?? t.dim)));
+
+// The brand's text line: one height for the name, and the amount the name line and its dots hang below
+// the row's centre so that the name's centre meets the logo's.
+const BRAND_LINE = 20;
+const BRAND_DROP = 9;
+
 // 1:23, or 1:02:03 past the hour: the footer has room for the elapsed time only.
 const clock = (seconds) => {
   const at = Math.max(0, Math.round(seconds || 0));
@@ -198,7 +212,12 @@ export default class Chrome {
       .when(!collapsed, el => el.child(h_flex().flex_1().gap(8).items_center()
         .on_hover((h, cx) => { this.brandHover = h; cx.notify(); })
         .child(svg(`mods/herdr-van/icons/terminal.svg`).size(20).text_color(t.accent))
-        .child(div().font_semibold().text_color(t.foreground).child(this.brandHover ? "Herdr" : this.brandName()))))
+        // The name line and its dots hang lower than the row's centre, so the name's centre meets the
+        // logo's centre instead of the logo being lifted to meet the text.
+        .child(v_flex().flex_none().gap(3).min_w(0).mt(BRAND_DROP)
+          .child(div().h(BRAND_LINE).flex().items_center()
+            .child(div().font_semibold().text_color(t.foreground).truncate().child(this.brandHover ? "Herdr" : this.brandName())))
+          .child(ansiUnderline(t)))))
       .when(railLogo, el => el.child(svg(`mods/herdr-van/icons/terminal.svg`).size(20).text_color(t.accent)))
       .when(pointed && !collapsed, el => el.child(this.button("search", svg("mods/herdr-van/icons/search.svg").size(15), () => run("mod.open", { name: "picker" }))))
       .when(pointed && !collapsed, el => el.child(this.button("spaces-toggle", svg("mods/herdr-van/icons/monitor.svg").size(15),
