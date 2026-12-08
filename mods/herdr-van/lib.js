@@ -4,7 +4,7 @@
 
 import { div, image, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { closeOverlay, layout, props, run, shared, setShared, spaces, window } from "herdr";
+import { appHome, closeOverlay, home, layout, props, run, shared, setShared, spaces, window } from "herdr";
 
 // This layout's first block, so no tree walk is needed.
 export const sidebar = () => layout()?.children?.find((n) => n.id === "sidebar");
@@ -27,6 +27,15 @@ export const narrow = () => (sidebar()?.size?.px ?? Infinity) < 160;
 
 // A hidden or minimized window has nobody to show work to, so its timers and redraws wait.
 export const hidden = () => window()?.visible === false;
+
+// The person's home folder. `home()` answers with the app's own folder on this build, so an app
+// folder that sits in a `.config/herdr-app` is stripped back to the home it sits in; anything
+// else is returned as it comes. No separator at the end, and forward slashes only.
+export function userHome() {
+  const app = appHome().replace(/\\/g, "/").replace(/\/$/, "");
+  const stripped = /^(.*)\/\.config\/herdr-app$/i.exec(app);
+  return stripped ? stripped[1] : home().replace(/\\/g, "/").replace(/\/$/, "");
+}
 
 // A promise that settles on the view's own clock. The only timer a callback may use: a `cx` must
 // not outlive the callback it arrived with, so waiting is expressed as this, not as a stored handle.

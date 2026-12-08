@@ -7,8 +7,8 @@
 
 import { View, div, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { panes, run, theme, home, shared, layout } from "herdr";
-import { icon } from "./lib.js";
+import { panes, run, theme, shared, layout } from "herdr";
+import { icon, userHome } from "./lib.js";
 
 // Match the first visible tab frame, including the active child of a stack.
 function paneFrame(node) {
@@ -28,8 +28,9 @@ function paneFrame(node) {
 
 function folder(cwd) {
   if (!cwd) return "";
-  const h = home();
-  return cwd === h ? "~" : cwd.startsWith(h + "/") ? "~" + cwd.slice(h.length) : cwd;
+  const h = userHome().toLowerCase();
+  const p = cwd.replace(/\\/g, "/").toLowerCase();
+  return p === h ? "~" : p.startsWith(h + "/") ? "~" + cwd.slice(h.length) : cwd;
 }
 
 // A mod pane carries no program, so `title` is the mod's own name and there is no icon to

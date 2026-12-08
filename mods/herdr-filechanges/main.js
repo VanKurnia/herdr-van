@@ -19,10 +19,20 @@ const icon = (name) => `mods/herdr-filechanges/icons/${name}.svg`;
 // The pane header (mods/herdr-van/pane.js) names the pi this panel shows, so the panel
 // itself carries no footer. Keyed by tab: a mod pane has no props a header can read.
 const PANELS = "herdr-filechanges.panels";
+// Short paths: the person's home, not the app's folder. `home()` answers with the app folder on
+// this build, so the home it sits in is derived from `appHome()` here too (herdr-van carries the
+// same helper in its lib.js).
+const userHome = () => {
+  const app = appHome().replace(/\\/g, "/").replace(/\/$/, "");
+  const stripped = /^(.*)\/\.config\/herdr-app$/i.exec(app);
+  return stripped ? stripped[1] : home().replace(/\\/g, "/").replace(/\/$/, "");
+};
+
 // Paths outside the pi's folder arrive absolute; the home prefix is noise in a narrow pane.
 const shortPath = (path) => {
-  const h = home().replace(/\\/g, "/").replace(/\/$/, "");
-  return h && path.startsWith(h + "/") ? "~" + path.slice(h.length) : path;
+  const h = userHome();
+  const p = path.replace(/\\/g, "/").toLowerCase();
+  return h && p.startsWith(h.toLowerCase() + "/") ? "~" + path.slice(h.length) : path;
 };
 
 // Where a row's file is on disk: pi reports a path relative to its own cwd, or an absolute one

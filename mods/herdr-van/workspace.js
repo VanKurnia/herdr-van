@@ -2,8 +2,8 @@
 // state so the sidebar list and restore can render it. No UI here, only the
 // store and the readers that fill it.
 
-import { readTextFile, spaces, panes, home, shared, setShared, run, notify } from "herdr";
-import { park } from "./lib.js";
+import { readTextFile, exec, spaces, panes, shared, setShared, run, notify, window } from "herdr";
+import { park, userHome } from "./lib.js";
 
 export const LIST = "workspace.list";
 export const MODE = "workspace.mode";
@@ -44,17 +44,46 @@ export async function setIcon({ space, record: id }, icon) {
   return null;
 }
 
+// The core keeps one `default/docs.json` in its data folder: %LOCALAPPDATA%\herdr-core on
+// Windows, $XDG_DATA_HOME/herdr-core (else ~/.local/share) elsewhere. The file that answered is
+// kept, so the search runs once per copy.
+const DOC_DIRS = ["AppData/Local/herdr-core", ".local/share/herdr-core"];
+let docPath = null;
+let askedOs = false;
+
+async function findDoc() {
+  if (docPath) return docPath;
+  for (const dir of DOC_DIRS) {
+    const path = `${userHome()}/${dir}/default/docs.json`;
+    const text = await readTextFile(path).catch(() => null);
+    if (text != null) return (docPath = path);
+  }
+  // Last resort, once: ask the OS, for a home folder that is not where the app sits.
+  if (!askedOs) {
+    askedOs = true;
+    const r = await (window()?.platform === "windows"
+      ? exec("powershell", ["-NoProfile", "-NonInteractive", "-Command",
+          "[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false); Write-Output $env:LOCALAPPDATA"], {})
+      : exec("sh", ["-c", 'printf %s "${XDG_DATA_HOME:-$HOME/.local/share}"'], {})).catch(() => null);
+    const data = r?.code === 0 ? r.stdout.trim().replace(/\\/g, "/").replace(/\/$/, "") : "";
+    if (data) {
+      const path = `${data}/herdr-core/default/docs.json`;
+      if ((await readTextFile(path).catch(() => null)) != null) return (docPath = path);
+    }
+  }
+  return null;
+}
+
 // The core's app document (spaces and their tab trees), or null. Never throws: a
 // mod must not throw in init, or the sidebar keeps the last good build.
 export async function readDoc() {
   try {
-    const base = home().replace(/\\/g, "/").replace(/\/$/, "");
-    for (const dir of ["AppData/Local/herdr-core", ".local/share/herdr-core"]) {
-      const text = await readTextFile(`${base}/${dir}/default/docs.json`);
-      if (text == null) continue;
-      const value = JSON.parse(text)?.["herdr-app"]?.value;
-      if (Array.isArray(value?.spaces)) return value;
-    }
+    const path = await findDoc();
+    if (!path) return null;
+    const text = await readTextFile(path);
+    const value = text == null ? null : JSON.parse(text)?.["herdr-app"]?.value;
+    if (Array.isArray(value?.spaces)) return value;
+    docPath = null; // it went away or changed shape: look again next time
   } catch {}
   return null;
 }

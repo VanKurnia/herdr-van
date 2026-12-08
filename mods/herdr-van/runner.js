@@ -6,8 +6,8 @@
 
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
-import { closeOverlay, hc, home, machines, notify, panes, props, setShared, shared, spaces, terminals, theme, window } from "herdr";
-import { place } from "./lib.js";
+import { closeOverlay, hc, machines, notify, panes, props, setShared, shared, spaces, terminals, theme, window } from "herdr";
+import { place, userHome } from "./lib.js";
 
 // A record: { id, space, name, cmd, cwd, address, ended }. `ended` is null while
 // the run may still be alive, and { code, reason } once the core reports it over.
@@ -141,7 +141,7 @@ export default class Runner extends View {
         cx.notify();
         return;
       }
-      const cwd = place(s, panes()) || s.folder || home();
+      const cwd = place(s, panes()) || s.folder || userHome();
       const rec = {
         id: Math.random().toString(36).slice(2, 10),
         space: s.id,
@@ -166,7 +166,7 @@ export default class Runner extends View {
   render() {
     const t = theme();
     const s = this.space;
-    const cwd = s ? place(s, panes()) || s.folder || home() : "";
+    const cwd = s ? place(s, panes()) || s.folder || userHome() : "";
     const field = (input) => h_flex().h(36).flex_none().px(10).gap(8).items_center().rounded(9)
       .border_1().border_color(t.accent).bg(t.background)
       .child(Input.new(input).flex_1().h_full().text_size(12.8).text_color(t.foreground));

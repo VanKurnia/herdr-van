@@ -5,12 +5,12 @@
 
 import { div, svg, image, PathBuilder, Background } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { spaces, panes, agents, run, openOverlay, theme, window, layout, settings, focused, home, appHome, exec, watchFolder, checking } from "herdr";
-import { hidden, park, sidebar } from "./lib.js";
+import { spaces, panes, agents, run, openOverlay, theme, window, layout, settings, focused, appHome, exec, watchFolder, checking } from "herdr";
+import { hidden, park, sidebar, userHome } from "./lib.js";
 
 // Where pi keeps one session log per folder: `sessions/--C--Users-ivan-app--`, the path with its
 // separators and drive colon turned to dashes.
-const sessionsFor = (cwd) => `${home()}/.pi/agent/sessions/--${cwd.replace(/[:\\/]/g, "-")}--`;
+const sessionsFor = (cwd) => `${userHome()}/.pi/agent/sessions/--${cwd.replace(/[:\\/]/g, "-")}--`;
 
 const FLOOR = 60; // tok/s the box always spans, so a quiet stretch does not fill it
 const SETTLE_MS = 600; // writes arrive in bursts; a burst is one message
