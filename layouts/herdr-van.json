@@ -146,7 +146,11 @@
               }
             }
           ],
-          "padding": 0
+          "padding": 0,
+          "background": {
+            "image": "backgrounds/tokyo-grid.png",
+            "fit": "cover"
+          }
         }
       ],
       "resizable": false
@@ -182,6 +186,18 @@
       "id": "pywal",
       "content": {
         "mod": "herdr-media-pywal"
+      },
+      "edge": "bottom",
+      "align": "end"
+    },
+    {
+      "id": "silhouette",
+      "content": {
+        "mod": "background-silhouette",
+        "props": {
+          "node": "work-body",
+          "aspect": 1.54
+        }
       },
       "edge": "bottom",
       "align": "end"

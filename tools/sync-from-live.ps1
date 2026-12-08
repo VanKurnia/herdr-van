@@ -28,6 +28,7 @@ function Copy-Real($src, $dst) {
   $name = Split-Path $src -Leaf
   if ($skip -contains $name -or $name -match '\.(error|md)$') { return }
   if ($src -match '\\vendor\\|\\__pycache__\\') { return }
+  if ($src -match '\\background-silhouette\\art\\') { return }
   $dir = Split-Path $dst -Parent
   if (!(Test-Path $dir)) { New-Item -ItemType Directory -Force -Path $dir | Out-Null }
   Copy-Item -Path $src -Destination $dst -Force
@@ -35,7 +36,7 @@ function Copy-Real($src, $dst) {
 
 # Mods. This list is the repo's contents, not "every mod in the home": the layout publishes these
 # five, and the personal ones (neo-*, quota, ...) stay behind.
-foreach ($m in @('herdr-van', 'herdr-tui-prefix', 'herdr-filechanges', 'media', 'herdr-media-pywal', 'floating-gif')) {
+foreach ($m in @('herdr-van', 'herdr-tui-prefix', 'herdr-filechanges', 'media', 'herdr-media-pywal', 'floating-gif', 'background-silhouette')) {
   $src = Join-Path $HerdrHome "mods\$m"
   if (!(Test-Path $src)) { continue }
   Get-ChildItem $src -Recurse -File | ForEach-Object {
@@ -70,6 +71,19 @@ if (Test-Path $layout) {
   if ($base -ne $text) {
     [IO.File]::WriteAllText($layout, $base)
     Write-Host 'layout background reset to the base wallpaper'
+  }
+}
+
+# The silhouette mod points its node's background at a painted PNG named after its own pixels. That
+# picture is the person's, so the copy names the base backdrop instead: a repo must not ship someone's
+# artwork, and the file it points at is not there either.
+$layout = Join-Path $repo 'layouts\herdr-van.json'
+if (Test-Path $layout) {
+  $text = [IO.File]::ReadAllText($layout)
+  $base = [regex]::Replace($text, '"image"\s*:\s*"silhouette/[^"]*"', '"image": "backgrounds/tokyo-grid.png"')
+  if ($base -ne $text) {
+    [IO.File]::WriteAllText($layout, $base)
+    Write-Host 'layout silhouette reset to the base wallpaper'
   }
 }
 

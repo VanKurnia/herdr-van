@@ -1,0 +1,18 @@
+{
+  "place": "none",
+  "title": "Background silhouette",
+  "palette": [
+    {
+      "title": "Background silhouette: on or off",
+      "command": "background-silhouette.toggle",
+      "group": "Look",
+      "words": "silhouette character background art illustration peeking"
+    },
+    {
+      "title": "Background silhouette: repaint now",
+      "command": "background-silhouette.refresh",
+      "group": "Look",
+      "words": "silhouette regenerate refresh art repaint"
+    }
+  ]
+}
