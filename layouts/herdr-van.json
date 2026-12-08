@@ -185,7 +185,11 @@
     {
       "id": "pywal",
       "content": {
-        "mod": "herdr-media-pywal"
+        "mod": "herdr-media-pywal",
+        "props": {
+          "width": 1906,
+          "aspect": 1.874
+        }
       },
       "edge": "bottom",
       "align": "end"

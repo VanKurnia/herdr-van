@@ -1,7 +1,7 @@
 // Follow the artwork: the cover the media mod is playing becomes the window's colours.
 //
 // The media mod already publishes what it is playing in data/media/state.json, cover included. This
-// mod reads that, has pywal.py turn the cover into a wallpaper and a theme, and puts both in front of
+// mod reads that, has the pywal helper turn the cover into a wallpaper and a theme, and puts both in front of
 // the user. Nothing here draws: it renders nothing, so its floating slot stays out of the way.
 //
 // What it will not do:
@@ -15,7 +15,7 @@
 import { View } from "gpui-kit";
 import * as nfs from "fs/promises";
 import {
-  appHome, checking, exec, home, layout, nextCommand, notify, readTextFile, run, shared,
+  appHome, checking, exec, home, layout, nextCommand, notify, props, readTextFile, run, shared,
   watchFolder, writeTextFile,
 } from "herdr";
 
@@ -24,6 +24,15 @@ const THEME = "pywal"; // written here, applied here
 const BASE_THEME = "tokyo-night"; // the theme to come back to
 const BASE_WALLPAPER = "backgrounds/tokyo-grid.png";
 const FLAG = "herdr-media-pywal.disabled"; // sticky: the user turned it off
+
+// The wallpaper is painted at the size the window shows it, because the base is a 1-px grid at a
+// 20-px pitch: painted at 2560 x 1440 and then scaled by `fit: "cover"`, that grid resamples at
+// ~0.74 and the lines beat into visible bands. A mod cannot measure the node it fills, so the size
+// is calibrated here, exactly like `background-silhouette`'s aspect: maximized on this machine's
+// 1920 x 1080 display is 1920 x 1080 device pixels (aspect 1.7778); the windowed shape is
+// 1906 x 1017 (aspect 1.8740). Set `props.width` / `props.aspect` to the shape in use.
+const WIDTH = 1920;
+const ASPECT = 1.7778;
 
 // GlazeWM wears the palette too: focused border ← accent, other windows ← ansi[8], the pair its config
 // already carried by hand. It has no colour IPC, so the borders follow by rewriting the two anchored
@@ -48,7 +57,7 @@ function glazeCandidates() {
   return [...new Set(paths)];
 }
 const POLL_MS = 5000;
-const DEBOUNCE_MS = 400; // a burst of track changes (skipping) must not run python once per track
+const DEBOUNCE_MS = 400; // a burst of track changes (skipping) must not run the helper once per track
 
 // The payload a palette is made from. The helper also writes `beat`, `tick` and `levels.json` twelve
 // times a second; a watch batch carrying only those has nothing to say about colours.
@@ -86,8 +95,9 @@ function shownLayout() {
 }
 
 export default class MediaPywal extends View {
-  init(_props, cx) {
-    this.applied = null; // the cover we generated for last
+  init(props, cx) {
+    this.props = props ?? {}; // the block's props, before any are set in the layout
+    this.applied = null; // the cover and size we generated for last
     this.touched = false; // whether the theme or wallpaper has been changed by this mod
     this.problem = null; // the last failure, for the palette to report
     this.busy = false;
@@ -156,6 +166,20 @@ export default class MediaPywal extends View {
     this.watch = null;
   }
 
+  // Read live, not once: the person can edit this block's props in the layout and the next cover is
+  // painted at the new shape without a restart.
+  get p() {
+    return props() ?? this.props;
+  }
+
+  // The window's device size, from the calibration above: the width, and the height its aspect
+  // implies. Both are props, because a mod cannot measure the node it fills.
+  get size() {
+    const width = Math.max(16, Math.round(Number(this.p.width) || WIDTH));
+    const aspect = Number(this.p.aspect) > 0 ? Number(this.p.aspect) : ASPECT;
+    return [width, Math.max(1, Math.round(width / aspect))];
+  }
+
   toggle(cx) {
     this.disabled = !this.disabled;
     localStorage.setItem(FLAG, this.disabled ? "1" : "0");
@@ -181,7 +205,7 @@ export default class MediaPywal extends View {
     else lines.push(`${stamp} ${line}`);
     this.lines = lines.slice(-200);
     this.chain = (this.chain ?? Promise.resolve()).then(async () => {
-      // The folder exists only after pywal.py has cached its fit into it, and writeFile never makes
+      // The folder exists only after the helper has cached its fit into it, and writeFile never makes
       // one: without this the first generation's failure — the line worth having — is the one lost
       // to the catch, which is how this mod has twice looked healthy while doing nothing.
       try {
@@ -234,14 +258,17 @@ export default class MediaPywal extends View {
       await this.revert(cx, "no cover");
       return;
     }
-    if (cover === this.applied) return; // already the window's colours
+    // The size is part of the key: a reshaped window is a different picture, so a cover painted at
+    // another shape is regenerated once — and once only, because the key does not move on its own.
+    const key = `${cover}@${this.size.join("x")}`;
+    if (key === this.applied) return; // already the window's colours
     // A paused track keeps its cover: the window stays on it rather than flashing back.
     if (state.playing === false && state.session === false) {
       await this.revert(cx, "stopped");
       return;
     }
 
-    // Debounce and staleness in one mechanism: skipping five tracks in a row runs python once, and a
+    // Debounce and staleness in one mechanism: skipping five tracks in a row runs the helper once, and a
     // generation that finishes after the track changed again is dropped instead of painting the
     // cover the user already left.
     const token = (this.token ?? 0) + 1;
@@ -259,7 +286,7 @@ export default class MediaPywal extends View {
         return;
       }
       await this.paint(cx, result);
-      this.applied = cover;
+      this.applied = key;
       this.problem = null;
       await this.publish(true, {
         theme: result.theme,
@@ -267,7 +294,7 @@ export default class MediaPywal extends View {
         cover,
         title: typeof state?.title === "string" ? state.title : "",
       });
-      await this.log(`applied ${result.digest ?? cover} (${state?.title ?? ""})`);
+      await this.log(`applied ${result.digest ?? cover} at ${key.split("@")[1]} (${state?.title ?? ""})`);
     } catch (error) {
       this.problem = String(error?.message ?? error);
       await this.log(`threw for ${cover}: ${this.problem}`);
@@ -283,6 +310,8 @@ export default class MediaPywal extends View {
       "--cover", `${home()}/${cover}`,
       "--app-home", home(),
       "--data-dir", dataDir(),
+      // Painted at the window's own size, so the app's `fit: "cover"` has nothing to scale.
+      "--size", this.size.join("x"),
       "--write-pi-theme",
       "--title", typeof state?.title === "string" ? state.title : "",
     ];
@@ -292,7 +321,7 @@ export default class MediaPywal extends View {
     try {
       return JSON.parse(line);
     } catch {
-      throw new Error(`pywal.py said: ${line || String(out.stderr ?? "").slice(0, 200)}`);
+      throw new Error(`pywal said: ${line || String(out.stderr ?? "").slice(0, 200)}`);
     }
   }
 

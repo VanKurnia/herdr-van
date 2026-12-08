@@ -700,17 +700,28 @@ pub fn report(theme: &Theme, base: Option<&serde_json::Value>) -> Vec<RoleRow> {
 
 // ---- the wallpaper --------------------------------------------------------
 
+/// The base grid, measured once, in a form that does not depend on the base's pixel height.
+///
+/// Every row coordinate here is a **fraction of the height** (`0.0..=1.0`), never a row index: the
+/// base is 2560 × 1440 and the window is not, so a row index would have to be rescaled by hand and
+/// would be wrong the moment two sizes disagree. Only `pitch` and `offset` stay in pixels — they are
+/// the grid's integer spacing, re-derived from the target height before painting.
 #[derive(Clone, Debug)]
 pub struct Model {
     pub width: u32,
     pub height: u32,
-    pub stops_y: Vec<f32>,
+    /// Stop heights as fractions of `height`, ascending: the ramp's control points.
+    pub stops_y: Vec<f64>,
     pub stops_c: Vec<[f32; 3]>,
     pub flat: [f32; 3],
+    /// Where the grid ends, as a fraction of `height`.
     pub horizon: f64,
     pub pitch: i64,
     pub offset: i64,
+    /// One additive delta per grid line above the horizon, in line order.
     pub dh: Vec<[f32; 3]>,
+    /// Additive vertical-grid deltas, indexed by fraction of the measured height:
+    /// entry `i` of `n` covers rows `i/n .. (i+1)/n` of whatever height is being painted.
     pub dv: Vec<[f32; 3]>,
 }
 
@@ -871,10 +882,12 @@ pub fn fit_wallpaper(px: &[f32], width: u32, height: u32) -> Model {
     Model {
         width,
         height,
-        stops_y: gap_rows.iter().map(|&y| y as f32).collect(),
+        // Stops and the horizon are stored as fractions of the height: the same model then paints
+        // the same ramp at any size, and at the base's own size the fractions divide back out.
+        stops_y: gap_rows.iter().map(|&y| y as f64 / h as f64).collect(),
         stops_c: base,
         flat,
-        horizon: horizon as f64,
+        horizon: horizon as f64 / h as f64,
         pitch,
         offset,
         dh,
@@ -882,10 +895,15 @@ pub fn fit_wallpaper(px: &[f32], width: u32, height: u32) -> Model {
     }
 }
 
-fn interp(ys: usize, xp: &[f32], fp: &[f32], right: f32) -> Vec<f32> {
+/// A row bound from a fraction of the height, rounded so the base's own size reproduces itself.
+fn row_bound(fraction: f64, h: usize) -> usize {
+    ((fraction * h as f64).round() as i64).clamp(0, h as i64) as usize
+}
+
+fn interp(ys: usize, xp: &[f64], fp: &[f32], right: f32) -> Vec<f32> {
     let mut out = Vec::with_capacity(ys);
     for y in 0..ys {
-        let x = y as f32;
+        let x = y as f64 / ys as f64;
         if x <= xp[0] {
             out.push(fp[0]);
             continue;
@@ -899,7 +917,7 @@ fn interp(ys: usize, xp: &[f32], fp: &[f32], right: f32) -> Vec<f32> {
         while k + 1 < xp.len() && xp[k + 1] < x {
             k += 1;
         }
-        let t = (x - xp[k]) / (xp[k + 1] - xp[k]);
+        let t = ((x - xp[k]) / (xp[k + 1] - xp[k])) as f32;
         out.push(fp[k] + t * (fp[k + 1] - fp[k]));
     }
     out
@@ -917,42 +935,38 @@ pub fn paint_wallpaper(model: &Model) -> Vec<f32> {
             }
         }
     }
-    // Additive grid deltas, repeated per pitch row like np.repeat.
+    // Additive grid deltas: one per grid line, walking the grid at this model's own integer pitch.
+    // A line at `offset + k * pitch` takes delta `k`, which is what the base's absolute rows meant
+    // (`floor(y / pitch)` equals `k` while `offset < pitch`) — so this is the same picture at the
+    // base's size and a sane one at any other.
     if !model.dh.is_empty() {
-        let mut rep: Vec<[f32; 3]> = Vec::new();
-        for d in &model.dh {
-            for _ in 0..model.pitch.max(1) {
-                rep.push(*d);
-                if rep.len() >= h {
-                    break;
-                }
-            }
-            if rep.len() >= h {
-                break;
-            }
-        }
-        while rep.len() < h {
-            rep.push([0.0, 0.0, 0.0]);
-        }
+        let last = model.dh.len() as i64 - 1;
+        let stop = row_bound(model.horizon, h) as i64;
+        let pitch = model.pitch.max(1);
         let mut y = model.offset;
         while y < model.height as i64 {
-            if y >= model.horizon as i64 {
+            if y >= stop {
                 break;
             }
-            let d = rep[(y.min(rep.len() as i64 - 1).max(0)) as usize];
+            let d = model.dh[((y - model.offset) / pitch).clamp(0, last) as usize];
             for x in 0..w {
                 let i = ((y as usize) * w + x) * 3;
                 img[i] += d[0];
                 img[i + 1] += d[1];
                 img[i + 2] += d[2];
             }
-            y += model.pitch;
+            y += pitch;
         }
     }
-    let end = (model.horizon as usize).min(h);
+    // The vertical deltas are indexed by fraction of the measured height, so a row at `y / h` of
+    // this image reads the entry that covered the same height in the base. `y * n / h` is `y` when
+    // `h == n`, which keeps the base's own painting identical.
+    let end = row_bound(model.horizon, h);
+    let n = model.dv.len().max(1) as i64;
     let mut x = model.offset;
     while x < model.width as i64 {
-        for (y, d) in model.dv.iter().enumerate().take(end) {
+        for y in 0..end {
+            let d = model.dv[((y as i64 * n / h as i64).clamp(0, n - 1)) as usize];
             let i = (y * w + x as usize) * 3;
             img[i] += d[0];
             img[i + 1] += d[1];
@@ -1411,6 +1425,8 @@ pub fn generate(
 
     // The fit depends only on the base wallpaper, and painting cannot start
     // without it. Keying on its size and mtime is the whole invalidation rule.
+    // The `model2-` prefix is part of the key: a cached model written before the row
+    // coordinates became fractions would be read back as fractions and paint nonsense.
     let stat = std::fs::metadata(&ref_path).map_err(|e| format!("cannot stat wallpaper: {e}"))?;
     let mtime = stat
         .modified()
@@ -1418,7 +1434,7 @@ pub fn generate(
         .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
         .map(|d| d.as_secs())
         .unwrap_or(0);
-    let cache_path = data_dir.join(format!("model-{}-{mtime}.json", stat.len()));
+    let cache_path = data_dir.join(format!("model2-{}-{mtime}.json", stat.len()));
     let cached = std::fs::read_to_string(&cache_path)
         .ok()
         .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
@@ -1432,7 +1448,7 @@ pub fn generate(
                 if let Ok(dir) = std::fs::read_dir(data_dir) {
                     for entry in dir.flatten() {
                         let name = entry.file_name().to_string_lossy().into_owned();
-                        if name.starts_with("model-")
+                        if name.starts_with("model")
                             && name.ends_with(".json")
                             && entry.path() != cache_path
                         {
@@ -1446,14 +1462,19 @@ pub fn generate(
     };
     let mut model = fitted;
     let (width, height) = size;
+    // Paint at the size that will be shown. The base is only a picture to measure: every row in the
+    // model is a fraction of its height, so nothing but the grid's integer pitch and offset has to
+    // follow the height. An integer pitch is the whole point — a fractional one resamples 1-px lines
+    // into the visible bands this exists to kill.
     let scale = height as f64 / model.height as f64;
-    if (scale - 1.0).abs() > 0.01 {
-        model.width = width;
-        model.height = height;
-        model.pitch = (model.pitch as f64 * scale).round() as i64;
-        model.offset = (model.offset as f64 * scale).round() as i64;
-        model.horizon *= scale;
-    }
+    // `model.height` is still the base's here — the fit cache stores the measured base, never a
+    // painted size — so the pitch is always re-derived from the base's 20 px and 1440 rows, not from
+    // whatever the last run asked for. Two is the floor: an integer pitch of 1 would leave no gap row
+    // for an offset to sit in.
+    model.pitch = ((model.pitch as f64 * scale).round() as i64).max(2);
+    model.offset = ((model.offset as f64 * scale).round() as i64).clamp(1, model.pitch - 1);
+    model.width = width;
+    model.height = height;
     let art = paint_wallpaper(&recolor_model(&model, r.hue_dark, &theme.background));
     let (w, h) = (model.width as usize, model.height as usize);
     let mut tail = [0f64; 3];
@@ -1607,7 +1628,7 @@ fn model_to_json(m: &Model) -> serde_json::Value {
     serde_json::json!({
         "width": m.width,
         "height": m.height,
-        "stops_y": m.stops_y.iter().map(|x| serde_json::Value::from(*x as f64)).collect::<Vec<_>>(),
+        "stops_y": m.stops_y.iter().map(|x| serde_json::Value::from(*x)).collect::<Vec<_>>(),
         "stops_c": stops_to_json(&m.stops_c),
         "flat": tri(m.flat),
         "horizon": m.horizon,
@@ -1635,7 +1656,7 @@ fn model_from_json(v: &serde_json::Value) -> Option<Model> {
             .get("stops_y")?
             .as_array()?
             .iter()
-            .map(|x| x.as_f64().unwrap_or(0.0) as f32)
+            .map(|x| x.as_f64().unwrap_or(0.0))
             .collect(),
         stops_c: stops_from_json(v.get("stops_c")),
         flat: tri_of("flat")?,
