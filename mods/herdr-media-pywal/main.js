@@ -15,8 +15,8 @@
 import { View } from "gpui-kit";
 import * as nfs from "fs/promises";
 import {
-  appHome, checking, exec, layout, nextCommand, notify, readTextFile, run, shared, watchFolder,
-  writeTextFile,
+  appHome, checking, exec, home, layout, nextCommand, notify, readTextFile, run, shared,
+  watchFolder, writeTextFile,
 } from "herdr";
 
 const STATE = "data/media/state.json"; // the media mod's contract: title, playing, cover
@@ -24,6 +24,29 @@ const THEME = "pywal"; // written here, applied here
 const BASE_THEME = "tokyo-night"; // the theme to come back to
 const BASE_WALLPAPER = "backgrounds/tokyo-grid.png";
 const FLAG = "herdr-media-pywal.disabled"; // sticky: the user turned it off
+
+// GlazeWM wears the palette too: focused border ← accent, other windows ← ansi[8], the pair its config
+// already carried by hand. It has no colour IPC, so the borders follow by rewriting the two anchored
+// colour lines and asking the window manager to reload. Another machine may have no GlazeWM at all:
+// the config file and the command are both checked before anything is written.
+const GLAZE_CFG = () => `${home()}/.glzr/glazewm/config.yaml`;
+const GLAZE_EXE = "glazewm";
+const GLAZE_ACCENT = /(&herdr_accent\s+)'#[0-9a-fA-F]{6}'/;
+const GLAZE_BORDER = /(&herdr_border\s+)'#[0-9a-fA-F]{6}'/;
+
+// `home()` is documented as the user's home but has been the app folder on this build, so both bases
+// are tried and the one that exists is kept: a machine with its own HERDR_APP_HOME still finds it.
+function glazeCandidates() {
+  const paths = [];
+  const user = home();
+  if (typeof user === "string" && user) paths.push(`${user}/.glzr/glazewm/config.yaml`);
+  const app = appHome();
+  if (typeof app === "string" && app) {
+    const stripped = app.replace(/[\\/]\.config[\\/]herdr-app[\\/]?$/, "");
+    if (stripped && stripped !== app) paths.push(`${stripped}/.glzr/glazewm/config.yaml`);
+  }
+  return [...new Set(paths)];
+}
 const POLL_MS = 5000;
 const DEBOUNCE_MS = 400; // a burst of track changes (skipping) must not run python once per track
 
@@ -69,6 +92,9 @@ export default class MediaPywal extends View {
     this.problem = null; // the last failure, for the palette to report
     this.busy = false;
     this.watch = null; // the pending folder watch, kept so close() can release it
+    this.wmPending = null; // the theme whose borders still have to reach GlazeWM
+    this.glazeMissing = false; // no config or no command on this machine: stop asking
+    this.glazeCfg = null; // the config path that exists here
     this.disabled = localStorage.getItem(FLAG) === "1";
     if (checking()) return;
     this.log(`init: following covers; log at ${dataDir()}/log.txt`);
@@ -168,6 +194,9 @@ export default class MediaPywal extends View {
 
   async sync(cx) {
     if (this.busy) return; // one generation at a time: a second would race the files
+    // A reload clears active binding modes, so borders that could not be written while one was open
+    // are retried here — the poll is the retry, no timer of its own.
+    if (this.wmPending) await this.syncGlazeWm(this.wmPending);
     if (this.disabled) {
       await this.revert(cx, "off");
       return;
@@ -273,6 +302,7 @@ export default class MediaPywal extends View {
   async paint(cx, result) {
     run("app.theme", { name: result.theme });
     await this.setBackground(result.wallpaper);
+    await this.syncGlazeWm(result.theme);
     this.touched = true;
   }
 
@@ -281,6 +311,7 @@ export default class MediaPywal extends View {
     run("app.theme", { name: BASE_THEME });
     await this.setBackground(BASE_WALLPAPER);
     await this.restorePiTheme();
+    await this.syncGlazeWm(BASE_THEME);
     this.touched = false;
     this.applied = null;
     await this.publish(false, { theme: BASE_THEME });
@@ -297,6 +328,97 @@ export default class MediaPywal extends View {
       });
     } catch (error) {
       await this.log(`pi theme restore failed: ${error?.message ?? error}`);
+    }
+  }
+
+  // The colours of a theme file, in the two shapes GlazeWM wants. Absent or malformed means "leave
+  // the borders alone": a half-read theme must not paint half a palette.
+  async themeColors(themeName) {
+    let text = null;
+    try {
+      text = await readTextFile(`${home()}/themes/${themeName}.json`);
+    } catch {
+      return null;
+    }
+    if (!text) return null;
+    try {
+      const theme = JSON.parse(text);
+      const accent = theme?.colors?.accent;
+      const dim = Array.isArray(theme?.ansi) ? theme.ansi[8] : null;
+      if (typeof accent !== "string" || typeof dim !== "string") return null;
+      return { accent, dim };
+    } catch {
+      return null;
+    }
+  }
+
+  // One more consumer of the palette, next to the theme, the wallpaper and pi. Every step is guarded:
+  // a machine without GlazeWM, a config without the anchors, a window manager that refuses to reload
+  // — each is logged once and then skipped, never retried in a loop.
+  async syncGlazeWm(themeName) {
+    if (this.glazeMissing) return;
+    const colors = await this.themeColors(themeName);
+    if (!colors) return;
+
+    let text = null;
+    let cfgPath = this.glazeCfg;
+    try {
+      if (cfgPath) {
+        text = await readTextFile(cfgPath);
+      } else {
+        for (const path of glazeCandidates()) {
+          text = await readTextFile(path);
+          if (text) {
+            cfgPath = path;
+            break;
+          }
+        }
+      }
+    } catch (error) {
+      await this.log(`glazewm: cannot read ${cfgPath ?? glazeCandidates().join(" / ")}: ${error?.message ?? error}`);
+      return; // unreadable config: the borders stay as they are rather than flapping
+    }
+    if (!text) {
+      this.glazeMissing = true;
+      await this.log(`glazewm: no config at ${glazeCandidates().join(" / ")}, leaving borders alone`);
+      return;
+    }
+    this.glazeCfg = cfgPath;
+    if (!GLAZE_ACCENT.test(text) || !GLAZE_BORDER.test(text)) {
+      this.glazeMissing = true;
+      await this.log("glazewm: anchors missing in config.yaml, leaving borders alone");
+      return;
+    }
+
+    const next = text
+      .replace(GLAZE_ACCENT, `$1'${colors.accent}'`)
+      .replace(GLAZE_BORDER, `$1'${colors.dim}'`);
+    if (next === text) {
+      this.wmPending = null; // already those colours
+      return;
+    }
+
+    // Everything else is deferred while a binding mode is open: reloading clears it.
+    try {
+      const out = await exec(GLAZE_EXE, ["query", "binding-modes"], { timeout: 10000 });
+      const modes = JSON.parse(String(out.stdout ?? "").trim() || "{}")?.data?.bindingModes ?? [];
+      if (modes.length) {
+        this.wmPending = themeName;
+        return;
+      }
+    } catch (error) {
+      this.glazeMissing = true;
+      await this.log(`glazewm: not available (${error?.message ?? error}), leaving borders alone`);
+      return;
+    }
+
+    try {
+      await writeTextFile(cfgPath, next, text); // a hand edit mid-write wins over this
+      await exec(GLAZE_EXE, ["command", "wm-reload-config"], { timeout: 15000 });
+      this.wmPending = null;
+      await this.log(`glazewm: borders ${colors.accent} / ${colors.dim}`);
+    } catch (error) {
+      await this.log(`glazewm: update failed (${error?.message ?? error})`);
     }
   }
 
