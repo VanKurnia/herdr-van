@@ -118,19 +118,20 @@ pub struct Placement {
     pub rect: (i32, i32, i32, i32),
 }
 
-/// The art box: `box_frac` of the canvas, its bottom-right corner at `(w, h)` less `inset` on both
-/// axes. A negative inset pushes the art past the edge, so the app crops it.
+/// The art box: `box_frac` of the canvas, its bottom-right corner at `(w, h)` less `inset` on each
+/// axis. A negative inset pushes the art past the edge, so the app crops it; the two axes are separate
+/// so a figure can sit above the bottom edge while still bleeding off the right one.
 pub fn placement(
     (w, h): (u32, u32),
     box_frac: (f32, f32),
-    inset: f32,
+    inset: (f32, f32),
     source: (u32, u32),
     fit: Fit,
 ) -> Placement {
     let box_w = ((w as f32) * box_frac.0).round().max(1.0) as i32;
     let box_h = ((h as f32) * box_frac.1).round().max(1.0) as i32;
-    let box_right = (w as f32 - inset * w as f32).round() as i32;
-    let box_bottom = (h as f32 - inset * h as f32).round() as i32;
+    let box_right = (w as f32 - inset.0 * w as f32).round() as i32;
+    let box_bottom = (h as f32 - inset.1 * h as f32).round() as i32;
     let box_left = box_right - box_w;
     let box_top = box_bottom - box_h;
 
@@ -199,7 +200,7 @@ pub fn render(
     w: u32,
     h: u32,
     box_frac: (f32, f32),
-    inset: f32,
+    inset: (f32, f32),
     fit: Fit,
     shape: &Shape,
 ) -> RgbaImage {

@@ -14,6 +14,7 @@ const USAGE: &str = "\
 background-silhouette --source <path> --out-dir <dir> --accent '#rrggbb'
                      --width <u32> --height <u32>
                      [--art-width 0.33] [--art-height 0.66] [--inset -0.02]
+                     [--inset-x <f32>] [--inset-y <f32>]
                      [--black 0.05] [--white 0.95] [--gamma 1.0]
                      [--opacity 0.80] [--fade-bottom 0.40] [--fade-curve linear|smooth]
                      [--polarity auto|ink|light|source]
@@ -27,7 +28,7 @@ struct Args {
     height: u32,
     art_width: f32,
     art_height: f32,
-    inset: f32,
+    inset: (f32, f32),
     fit: Fit,
 }
 
@@ -47,6 +48,8 @@ fn parse(argv: &[String]) -> Result<Args, String> {
     let mut art_width = 0.33;
     let mut art_height = 0.66;
     let mut inset = -0.02;
+    let mut inset_x: Option<f32> = None;
+    let mut inset_y: Option<f32> = None;
     let mut fit = Fit::Contain;
 
     let mut i = 0;
@@ -66,6 +69,8 @@ fn parse(argv: &[String]) -> Result<Args, String> {
             "--art-width" => art_width = number(flag, &value()?)?,
             "--art-height" => art_height = number(flag, &value()?)?,
             "--inset" => inset = number(flag, &value()?)?,
+            "--inset-x" => inset_x = Some(number(flag, &value()?)?),
+            "--inset-y" => inset_y = Some(number(flag, &value()?)?),
             "--black" => shape.black = number(flag, &value()?)?,
             "--white" => shape.white = number(flag, &value()?)?,
             "--gamma" => shape.gamma = number(flag, &value()?)?,
@@ -101,7 +106,7 @@ fn parse(argv: &[String]) -> Result<Args, String> {
         height,
         art_width,
         art_height,
-        inset,
+        inset: (inset_x.unwrap_or(inset), inset_y.unwrap_or(inset)),
         fit,
     })
 }
@@ -189,6 +194,8 @@ fn run(argv: &[String]) -> Result<String, String> {
         "polarity": shape.polarity.resolve().name(),
         "opacity": round3(shape.opacity),
         "fade_bottom": round3(shape.fade_bottom),
+        "inset_x": round3(args.inset.0),
+        "inset_y": round3(args.inset.1),
         "mean_alpha": round3(above),
         "mean_alpha_in_fade": round3(inside),
     })

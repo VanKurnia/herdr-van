@@ -48,7 +48,7 @@ fn alphas(canvas: &RgbaImage) -> Vec<u8> {
 
 fn whole(source: &RgbaImage, shape: &Shape) -> RgbaImage {
     let (w, h) = source.dimensions();
-    render(source, w, h, (1.0, 1.0), 0.0, Fit::Contain, shape)
+    render(source, w, h, (1.0, 1.0), (0.0, 0.0), Fit::Contain, shape)
 }
 
 #[test]
@@ -131,7 +131,7 @@ fn the_bottom_fade_falls_to_nothing_across_its_band() {
     let source = solid(10, 10, [255, 255, 255, 255]);
     let mut shape = plain(Polarity::Light);
     shape.fade_bottom = 0.40;
-    let canvas = render(&source, 10, 10, (1.0, 1.0), 0.0, Fit::Contain, &shape);
+    let canvas = render(&source, 10, 10, (1.0, 1.0), (0.0, 0.0), Fit::Contain, &shape);
     let column = alphas(&canvas);
     assert_eq!(column[6 * 10], 255);
     assert_eq!(column[8 * 10], 128);
@@ -144,7 +144,7 @@ fn the_smooth_curve_hides_the_bands_onset() {
     let mut shape = plain(Polarity::Light);
     shape.fade_bottom = 0.40;
     shape.fade_curve = Fade::Smooth;
-    let canvas = render(&source, 10, 10, (1.0, 1.0), 0.0, Fit::Contain, &shape);
+    let canvas = render(&source, 10, 10, (1.0, 1.0), (0.0, 0.0), Fit::Contain, &shape);
     // A quarter into the band: linear would read 191.
     assert_eq!(alphas(&canvas)[7 * 10], 215);
 }
@@ -152,7 +152,7 @@ fn the_smooth_curve_hides_the_bands_onset() {
 #[test]
 fn the_chosen_look_end_to_end() {
     let source = solid(10, 10, [255, 255, 255, 255]);
-    let canvas = render(&source, 10, 10, (1.0, 1.0), 0.0, Fit::Contain, &chosen(Polarity::Light));
+    let canvas = render(&source, 10, 10, (1.0, 1.0), (0.0, 0.0), Fit::Contain, &chosen(Polarity::Light));
     let column = alphas(&canvas);
     assert_eq!(column[0], 204);
     assert_eq!(column[9 * 10], 51);
@@ -161,7 +161,7 @@ fn the_chosen_look_end_to_end() {
 #[test]
 fn nothing_outside_the_art_box_gains_alpha() {
     let source = solid(4, 4, [255, 255, 255, 255]);
-    let canvas = render(&source, 10, 10, (0.5, 0.5), 0.1, Fit::Contain, &chosen(Polarity::Light));
+    let canvas = render(&source, 10, 10, (0.5, 0.5), (0.1, 0.1), Fit::Contain, &chosen(Polarity::Light));
     for y in 0..10u32 {
         for x in 0..10u32 {
             let inside = (4..9).contains(&x) && (4..9).contains(&y);
@@ -175,7 +175,7 @@ fn nothing_outside_the_art_box_gains_alpha() {
 #[test]
 fn a_contained_art_fills_the_bottom_right_of_its_box() {
     let source = solid(4, 4, [255, 255, 255, 255]);
-    let canvas = render(&source, 10, 10, (0.5, 0.5), 0.0, Fit::Contain, &plain(Polarity::Light));
+    let canvas = render(&source, 10, 10, (0.5, 0.5), (0.0, 0.0), Fit::Contain, &plain(Polarity::Light));
     for y in 0..10u32 {
         for x in 0..10u32 {
             let expected = if x >= 5 && y >= 5 { 255 } else { 0 };
@@ -191,8 +191,8 @@ fn a_contained_art_fills_the_bottom_right_of_its_box() {
 #[test]
 fn a_positive_inset_pulls_the_art_in_from_the_edge() {
     let source = solid(4, 4, [255, 255, 255, 255]);
-    let canvas = render(&source, 10, 10, (0.5, 0.5), 0.1, Fit::Contain, &plain(Polarity::Light));
-    let place = placement((10, 10), (0.5, 0.5), 0.1, (4, 4), Fit::Contain);
+    let canvas = render(&source, 10, 10, (0.5, 0.5), (0.1, 0.1), Fit::Contain, &plain(Polarity::Light));
+    let place = placement((10, 10), (0.5, 0.5), (0.1, 0.1), (4, 4), Fit::Contain);
     assert_eq!((place.x, place.y), (4, 4));
     assert_eq!(canvas.get_pixel(9, 9).0[3], 0);
     assert_eq!(canvas.get_pixel(8, 8).0[3], 255);
@@ -201,8 +201,8 @@ fn a_positive_inset_pulls_the_art_in_from_the_edge() {
 #[test]
 fn a_negative_inset_bleeds_the_art_past_the_edge() {
     let source = solid(4, 4, [255, 255, 255, 255]);
-    let canvas = render(&source, 10, 10, (0.5, 0.5), -0.1, Fit::Contain, &plain(Polarity::Light));
-    let place = placement((10, 10), (0.5, 0.5), -0.1, (4, 4), Fit::Contain);
+    let canvas = render(&source, 10, 10, (0.5, 0.5), (-0.1, -0.1), Fit::Contain, &plain(Polarity::Light));
+    let place = placement((10, 10), (0.5, 0.5), (-0.1, -0.1), (4, 4), Fit::Contain);
     assert_eq!((place.x, place.y, place.width, place.height), (6, 6, 5, 5));
     assert_eq!(canvas.get_pixel(5, 5).0[3], 0);
     assert_eq!(canvas.get_pixel(6, 6).0[3], 255);
@@ -226,7 +226,7 @@ fn a_soft_edge_is_resampled_without_a_halo() {
         let a = (255.0 * falloff).round() as u8;
         *px = Rgba([255, 255, 255, a]);
     }
-    let canvas = render(&source, 16, 16, (1.0, 1.0), 0.0, Fit::Contain, &plain(Polarity::Light));
+    let canvas = render(&source, 16, 16, (1.0, 1.0), (0.0, 0.0), Fit::Contain, &plain(Polarity::Light));
     let at = |x: u32, y: u32| canvas.get_pixel(x, y).0[3];
 
     for (x, y) in [(0, 0), (15, 0), (0, 15), (15, 15)] {
@@ -255,4 +255,19 @@ fn the_digest_is_twelve_lowercase_hex_characters() {
     assert_eq!(first.len(), 12);
     assert!(first.chars().all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase()));
     assert_ne!(first, sha1_hex12(b"background-silhouette "));
+}
+#[test]
+fn each_axis_takes_its_own_inset() {
+    // The person's layout: bleeding off the right edge, lifted 25% above the bottom one.
+    let source = solid(4, 4, [255, 255, 255, 255]);
+    let place = placement((100, 100), (0.5, 0.5), (-0.02, 0.25), (4, 4), Fit::Contain);
+    // box: right at 102, bottom at 75, 50x50 -> the square source fills it exactly
+    assert_eq!(place.rect, (52, 25, 50, 50));
+    assert_eq!((place.x, place.y, place.width, place.height), (52, 25, 50, 50));
+
+    let canvas = render(&source, 100, 100, (0.5, 0.5), (-0.02, 0.25), Fit::Contain, &plain(Polarity::Light));
+    let at = |x: u32, y: u32| canvas.get_pixel(x, y).0[3];
+    assert_eq!(at(99, 74), 255, "the art must reach its lifted bottom edge");
+    assert_eq!(at(50, 74), 0, "nothing left of the art");
+    assert_eq!(at(99, 76), 0, "nothing in the 25% padding below it");
 }

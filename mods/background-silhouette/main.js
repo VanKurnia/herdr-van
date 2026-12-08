@@ -140,7 +140,7 @@ export default class BackgroundSilhouette extends View {
   // Everything that changes the generated picture. Any change here is a repaint, even when the accent
   // and the backdrop are the same as last time.
   get look() {
-    return [this.aspect, this.art, this.p.inset, this.p.opacity, this.p.fade].join("|");
+    return [this.aspect, this.art, this.p.inset, this.p.insetX, this.p.insetY, this.p.opacity, this.p.fade].join("|");
   }
 
   artFile() {
@@ -211,6 +211,8 @@ export default class BackgroundSilhouette extends View {
     if (Number.isFinite(Number(this.p.opacity))) args.push("--opacity", String(this.p.opacity));
     if (Number.isFinite(Number(this.p.fade))) args.push("--fade-bottom", String(this.p.fade));
     if (Number.isFinite(Number(this.p.inset))) args.push("--inset", String(this.p.inset));
+    if (Number.isFinite(Number(this.p.insetX))) args.push("--inset-x", String(this.p.insetX));
+    if (Number.isFinite(Number(this.p.insetY))) args.push("--inset-y", String(this.p.insetY));
 
     const result = await this.generate(args);
     await this.editLayout(name, result.rel);
