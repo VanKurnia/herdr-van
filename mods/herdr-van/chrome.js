@@ -104,9 +104,10 @@ export default class Chrome {
   brandName() {
     return this.brandFixed || this.brandUser || "Herdr";
   }
-  button(id, label, action) {
+  button(id, label, action, tip) {
     const t = theme();
     return div().id(id).size(26).flex_none().flex().items_center().justify_center().rounded(6).text_color(t.muted).hover(s => s.bg(t.hover).text_color(t.foreground))
+      .when(Boolean(tip), el => el.tooltip(tip))
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation()).on_click(action).child(label);
   }
   render() {
@@ -180,6 +181,9 @@ export default class Chrome {
     // the sidebar toggle belong to this corner, not to the whole sidebar.
     const pointed = this.blockHover === true;
     const macos = window()?.platform === "macos";
+    // The spaces section, shown or folded away. `hidden` is the layout block's own state, so a fold
+    // survives a restart and the agents section takes the height it frees.
+    const spacesShown = findBlock("spaces")?.hidden !== true;
     // The rail has room for one mark: the logo, which becomes the sidebar's toggle
     // while the pointer is on the brand. On macOS the traffic lights fill that row.
     const railLogo = collapsed && !macos && !pointed;
@@ -197,6 +201,9 @@ export default class Chrome {
         .child(div().font_semibold().text_color(t.foreground).child(this.brandHover ? "Herdr" : this.brandName()))))
       .when(railLogo, el => el.child(svg(`mods/herdr-van/icons/terminal.svg`).size(20).text_color(t.accent)))
       .when(pointed && !collapsed, el => el.child(this.button("search", svg("mods/herdr-van/icons/search.svg").size(15), () => run("mod.open", { name: "picker" }))))
+      .when(pointed && !collapsed, el => el.child(this.button("spaces-toggle", svg("mods/herdr-van/icons/monitor.svg").size(15),
+        () => run("layout.toggle", { id: "spaces" }),
+        spacesShown ? "Hide the spaces section" : "Show the spaces section")))
       // On the macOS rail the traffic lights fill the row, so the `b` key unfolds it there.
       .when(pointed && !(collapsed && macos), el => el.child(this.button("sidebar-toggle", svg("mods/herdr-van/icons/sidebar.svg").size(15), toggleSidebar)));
   }
