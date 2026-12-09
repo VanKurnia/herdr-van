@@ -112,6 +112,12 @@ fn the_wallpaper_matches_pythons_pixel_for_pixel() {
         mine.width(),
         mine.height()
     );
+    // A deliberate deviation from `pywal.py`, which has no filter: the port low-passes the ramp
+    // (a 7-tap binomial over the rows above the horizon, `smooth_ramp` in lib.rs), so this mean sits
+    // about one code above the reference instead of near zero. Measured on this corpus cover: the
+    // 016 build (no filter) 0.353 mean / max 1; the 017 build (filtered) 1.043 mean / max 7. The
+    // rise is the filter's own quantisation, not a regression — do not "fix" the drift by removing
+    // the ramp filter or by widening these bars.
     assert!(mean <= 3.0, "mean |delta| {mean:.3} exceeds 3");
     assert!(max <= 12, "max |delta| {max} exceeds 12");
 

@@ -923,12 +923,39 @@ fn interp(ys: usize, xp: &[f64], fp: &[f32], right: f32) -> Vec<f32> {
     out
 }
 
+/// The ramp's own 3-row rhythm, removed: a 7-tap binomial (radius 3), unity DC gain.
+///
+/// The base's gradient oscillates by 3-4 codes every few rows. Painting at another height
+/// compresses that to a ~3-row sawtooth across the full width, which the eye reads as flat
+/// terraces with hard cliffs — the "visible bit depth". `(cos w/2)^6` is 1/64 at a 3-row period
+/// and exactly 1 at DC, so this nulls the sawtooth and leaves the ramp's brightness alone.
+/// Only rows `0..end` are filtered (clamped at both ends), so the flat field below the horizon
+/// and the plateau's colour are untouched. The grid is added after this and is never blurred.
+fn smooth_ramp(col: &mut [f32], end: usize) {
+    const K: [f32; 7] = [1.0, 6.0, 15.0, 20.0, 15.0, 6.0, 1.0];
+    let end = end.min(col.len());
+    if end < 4 {
+        return; // no ramp to speak of
+    }
+    let src = col[..end].to_vec();
+    for (y, out) in col.iter_mut().enumerate().take(end) {
+        let mut acc = 0.0f32;
+        for (j, w) in K.iter().enumerate() {
+            let i = (y as i64 + j as i64 - 3).clamp(0, end as i64 - 1) as usize;
+            acc += src[i] * w;
+        }
+        *out = acc / 64.0;
+    }
+}
+
 pub fn paint_wallpaper(model: &Model) -> Vec<f32> {
     let (w, h) = (model.width as usize, model.height as usize);
     let mut img = vec![0f32; w * h * 3];
+    let end = row_bound(model.horizon, h);
     for c in 0..3 {
         let fp: Vec<f32> = model.stops_c.iter().map(|s| s[c]).collect();
-        let col = interp(h, &model.stops_y, &fp, model.flat[c]);
+        let mut col = interp(h, &model.stops_y, &fp, model.flat[c]);
+        smooth_ramp(&mut col, end); // the ramp only: the grid deltas below stay sharp
         for y in 0..h {
             for x in 0..w {
                 img[(y * w + x) * 3 + c] = col[y];
@@ -961,7 +988,6 @@ pub fn paint_wallpaper(model: &Model) -> Vec<f32> {
     // The vertical deltas are indexed by fraction of the measured height, so a row at `y / h` of
     // this image reads the entry that covered the same height in the base. `y * n / h` is `y` when
     // `h == n`, which keeps the base's own painting identical.
-    let end = row_bound(model.horizon, h);
     let n = model.dv.len().max(1) as i64;
     let mut x = model.offset;
     while x < model.width as i64 {

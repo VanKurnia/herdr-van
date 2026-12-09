@@ -53,16 +53,23 @@ fn generate(cover: &Path, home: &Path, size: (u32, u32)) -> RgbImage {
         .into_rgb8()
 }
 
-/// The fit the run cached: the horizon as a fraction of the height, which is what the model says.
-fn horizon_fraction(home: &Path) -> f64 {
+/// The cached fit the run wrote (`model_to_json` in lib.rs): the base's own model, whatever size the
+/// picture was painted at.
+fn model(home: &Path) -> serde_json::Value {
     let entry = std::fs::read_dir(home.join("data"))
         .expect("data dir")
         .flatten()
         .find(|e| e.file_name().to_string_lossy().starts_with("model2-"))
         .expect("no model cache");
     let text = std::fs::read_to_string(entry.path()).unwrap();
-    let v: serde_json::Value = serde_json::from_str(&text).unwrap();
-    v["horizon"].as_f64().expect("horizon is not a number")
+    serde_json::from_str(&text).unwrap()
+}
+
+/// The fit the run cached: the horizon as a fraction of the height, which is what the model says.
+fn horizon_fraction(home: &Path) -> f64 {
+    model(home)["horizon"]
+        .as_f64()
+        .expect("horizon is not a number")
 }
 
 /// A painted wallpaper and the grid its height implies: the base's 20 and 10, rounded to whole px.
@@ -271,15 +278,65 @@ fn a_repaint_at_another_size_keeps_the_grid_on_device_rows() {
         (horizon_fraction(&big_home) - horizon_fraction(&small_home)).abs() < 1e-9,
         "the model's horizon is not one fraction of the height"
     );
-    let last_line = |g: &Grid, home: &Path| -> f64 {
+    // Where the last line sits comes from the model, not from a contrast threshold. `dh` is one entry
+    // per grid line (`k = (y - offset) / pitch`) and its tail below the horizon is all zeros, so the
+    // last entry that is not all zeros is the last line the picture draws. Screening lines by
+    // `rise(y) > 1.0` instead was a proxy that broke once the ramp was smoothed: the faintest tail
+    // lines now stand ~1.0 code above their neighbours (the old number was inflated by the
+    // neighbouring row's ramp rhythm), so the real last line fell below the bar.
+    let last_line = |g: &Grid, home: &Path| -> (i64, usize) {
+        let m = model(home);
+        let dh = m["dh"].as_array().expect("dh is not an array");
+        let nonzero = |d: &serde_json::Value| {
+            d.as_array()
+                .expect("a dh entry is not an array")
+                .iter()
+                .any(|c| c.as_f64().unwrap_or(0.0) != 0.0)
+        };
+        let k_last = dh
+            .iter()
+            .rposition(nonzero)
+            .expect("the model draws no line at all");
+        // The cache holds the base's fit, so its pitch and offset scale with the painted height
+        // exactly as `generate` scales them; `Grid` derives the same two numbers from `BASE`.
+        let cache_h = m["height"].as_f64().expect("height is not a number");
+        let scale = g.height as f64 / cache_h;
+        let pitch = ((m["pitch"].as_f64().expect("pitch") * scale).round() as i64).max(2);
+        let offset = ((m["offset"].as_f64().expect("offset") * scale).round() as i64)
+            .clamp(1, pitch - 1);
+        (offset + k_last as i64 * pitch, k_last)
+    };
+    let (big_row, big_k) = last_line(&big, &big_home);
+    let (small_row, small_k) = last_line(&small, &small_home);
+    for (g, home, row, k) in [
+        (&big, &big_home, big_row, big_k),
+        (&small, &small_home, small_row, small_k),
+    ] {
         let horizon = (horizon_fraction(home) * g.height as f64).round() as i64;
-        let drawn: Vec<i64> = g
-            .line_rows()
-            .into_iter()
-            .filter(|&y| y < horizon && g.rise(y) > 1.0)
-            .collect();
-        *drawn.last().expect("no lines") as f64 / g.height as f64
-    };    let (big_frac, small_frac) = (last_line(&big, &big_home), last_line(&small, &small_home));
+        println!(
+            "  {}x{}: k_last {k} -> last line row {row}, horizon row {horizon} (pitch {})",
+            g.width, g.height, g.pitch
+        );
+        assert!(
+            row < horizon,
+            "the last drawn line (row {row}) is not above the horizon ({horizon})"
+        );
+        assert!(
+            g.rise(row) > 0.5,
+            "the model draws a line at row {row} but the picture does not (rise {:.2})",
+            g.rise(row)
+        );
+        let next = row + g.pitch;
+        assert!(
+            g.rise(next) < 0.5,
+            "the grid draws a line below the last drawn one: row {next} rises {:.2}",
+            g.rise(next)
+        );
+    }
+    let (big_frac, small_frac) = (
+        big_row as f64 / big.height as f64,
+        small_row as f64 / small.height as f64,
+    );
     let slack = small.pitch as f64 / small.height as f64;
     println!("  last line fraction: big {big_frac:.4}, small {small_frac:.4}, slack {slack:.4}");
     assert!(
