@@ -53,11 +53,20 @@ if (Test-Path $gifs) {
   }
 }
 
-# Layout, theme, backdrop, icon, program overrides.
+# Layout, theme, backdrop, program overrides.
 # herdr-van-config.json is deliberately NOT synced: it is personal.
-foreach ($f in @('layouts\herdr-van.json', 'themes\tokyo-night.json', 'backgrounds\tokyo-grid.png', 'custom-icons\pi.svg', 'programs.json')) {
+foreach ($f in @('layouts\herdr-van.json', 'themes\tokyo-night.json', 'backgrounds\tokyo-grid.png', 'programs.json')) {
   $src = Join-Path $HerdrHome $f
   if (Test-Path $src) { Copy-Real $src (Join-Path $repo $f) }
+}
+
+# Icons a space can wear, picked from this folder by name. Whole folder, so a new
+# icon needs no edit here.
+$icons = Join-Path $HerdrHome 'custom-icons'
+if (Test-Path $icons) {
+  Get-ChildItem $icons -File | Where-Object { $_.Extension -in '.svg', '.png' } | ForEach-Object {
+    Copy-Real $_.FullName (Join-Path $repo "custom-icons\$($_.Name)")
+  }
 }
 
 # The pywal mod rewrites the layout's background to a wallpaper generated on this machine, named
