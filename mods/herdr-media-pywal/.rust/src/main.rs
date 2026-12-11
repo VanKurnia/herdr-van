@@ -14,6 +14,8 @@ struct Args {
     title: String,
     write_pi_theme: bool,
     pi_agent_dir: Option<String>,
+    write_pig_theme: bool,
+    pig_agent_dir: Option<String>,
     base: bool,
 }
 
@@ -26,6 +28,8 @@ fn parse(argv: &[String]) -> Result<Args, String> {
         title: String::new(),
         write_pi_theme: false,
         pi_agent_dir: None,
+        write_pig_theme: false,
+        pig_agent_dir: None,
         base: false,
     };
     let mut i = 0;
@@ -58,6 +62,16 @@ fn parse(argv: &[String]) -> Result<Args, String> {
                     argv
                         .get(i)
                         .ok_or("--pi-agent-dir needs a value")?
+                        .clone(),
+                );
+            }
+            "--write-pig-theme" => out.write_pig_theme = true,
+            "--pig-agent-dir" => {
+                i += 1;
+                out.pig_agent_dir = Some(
+                    argv
+                        .get(i)
+                        .ok_or("--pig-agent-dir needs a value")?
                         .clone(),
                 );
             }
@@ -98,7 +112,13 @@ fn main() -> ExitCode {
     };
     let home = std::path::PathBuf::from(args.app_home.as_deref().unwrap_or("."));
     if args.base {
-        return match pywal::restore_base(&home, args.write_pi_theme, args.pi_agent_dir.as_deref()) {
+        return match pywal::restore_base(
+            &home,
+            args.write_pi_theme,
+            args.pi_agent_dir.as_deref(),
+            args.write_pig_theme,
+            args.pig_agent_dir.as_deref(),
+        ) {
             Ok(v) => {
                 println!("{v}");
                 ExitCode::SUCCESS
@@ -125,6 +145,8 @@ fn main() -> ExitCode {
         &args.title,
         args.write_pi_theme,
         args.pi_agent_dir.as_deref(),
+        args.write_pig_theme,
+        args.pig_agent_dir.as_deref(),
     ) {
         Ok(out) => {
             println!("{}", out.payload);

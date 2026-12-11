@@ -277,13 +277,15 @@ export default class MediaPywal extends View {
   }
 
   async generate(cx, cover, state) {
-    // `--write-pi-theme` colours pi from the same palette: pi watches the themes folder of the theme
-    // it has active, so writing that file is all it takes — no extension, no reload.
+    // `--write-pi-theme` / `--write-pig-theme` colour pi and PiG from the same palette: each one
+    // watches the themes folder of the theme it has active, so writing that file is all it takes —
+    // no extension, no reload.
     const args = [
       "--cover", `${home()}/${cover}`,
       "--app-home", home(),
       "--data-dir", dataDir(),
       "--write-pi-theme",
+      "--write-pig-theme",
       "--title", typeof state?.title === "string" ? state.title : "",
     ];
     const out = await exec(binaryPath(), args, { timeout: 120000 });
@@ -318,16 +320,16 @@ export default class MediaPywal extends View {
     await this.log(`reverted (${why})`);
   }
 
-  // pi wears a custom theme of its own (`artwork`), so putting it back means mapping the base theme
-  // onto that file again — not calling into pi: while the file is the active theme, pi reloads it.
-  // Same shape of palette, same mapping; only the source differs.
+  // pi and PiG wear a custom theme of their own (`artwork`), so putting it back means mapping the
+  // base theme onto that file again — not calling into either: while the file is the active theme,
+  // they reload it. Same shape of palette, same mapping; only the source differs.
   async restorePiTheme() {
     try {
-      await exec(binaryPath(), ["--base", "--app-home", home(), "--write-pi-theme"], {
+      await exec(binaryPath(), ["--base", "--app-home", home(), "--write-pi-theme", "--write-pig-theme"], {
         timeout: 60000,
       });
     } catch (error) {
-      await this.log(`pi theme restore failed: ${error?.message ?? error}`);
+      await this.log(`pi/pig theme restore failed: ${error?.message ?? error}`);
     }
   }
 

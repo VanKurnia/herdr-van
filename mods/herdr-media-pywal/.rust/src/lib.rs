@@ -1207,21 +1207,59 @@ pub fn write_pi_theme(
     palette: &Theme,
     explicit_dir: Option<&str>,
 ) -> Result<std::path::PathBuf, String> {
+    write_agent_theme(
+        palette,
+        explicit_dir,
+        "PI_CODING_AGENT_DIR",
+        &[".pi", "agent"],
+        "pi",
+    )
+}
+
+/// PiG's copy: the same document (both clients read the same role names), in the
+/// themes folder PiG reloads the active user theme from.
+pub fn write_pig_theme(
+    palette: &Theme,
+    explicit_dir: Option<&str>,
+) -> Result<std::path::PathBuf, String> {
+    write_agent_theme(
+        palette,
+        explicit_dir,
+        "PIG_CODING_AGENT_DIR",
+        &[".pig", "agent"],
+        "PiG",
+    )
+}
+
+/// An agent folder that wears the generated document as its `artwork` theme.
+/// The explicit folder wins, then that client's own env var, then `~`-relative.
+fn write_agent_theme(
+    palette: &Theme,
+    explicit_dir: Option<&str>,
+    env_var: &str,
+    home_parts: &[&str],
+    client: &str,
+) -> Result<std::path::PathBuf, String> {
     let raw = explicit_dir.map(|s| s.to_string()).or_else(|| {
-        std::env::var("PI_CODING_AGENT_DIR")
-            .ok()
-            .filter(|s| !s.is_empty())
+        std::env::var(env_var).ok().filter(|s| !s.is_empty())
     });
     let base = match raw {
         Some(r) => std::path::PathBuf::from(r),
-        None => dirs_home().join(".pi").join("agent"),
+        None => {
+            let mut path = dirs_home();
+            for part in home_parts {
+                path = path.join(part);
+            }
+            path
+        }
     };
     let target = base.join("themes").join(format!("{PI_THEME_NAME}.json"));
     if let Some(parent) = target.parent() {
-        std::fs::create_dir_all(parent).map_err(|e| format!("cannot make pi themes dir: {e}"))?;
+        std::fs::create_dir_all(parent)
+            .map_err(|e| format!("cannot make {client} themes dir: {e}"))?;
     }
     let text = serde_json::to_string_pretty(&pi_theme(palette)).map_err(|e| e.to_string())? + "\n";
-    std::fs::write(&target, text).map_err(|e| format!("cannot write pi theme: {e}"))?;
+    std::fs::write(&target, text).map_err(|e| format!("cannot write {client} theme: {e}"))?;
     Ok(target)
 }
 
@@ -1293,6 +1331,7 @@ pub struct GenerateOutput {
     pub theme_path: std::path::PathBuf,
     pub wallpaper_path: std::path::PathBuf,
     pub pi_theme: Option<std::path::PathBuf>,
+    pub pig_theme: Option<std::path::PathBuf>,
 }
 
 pub fn load_base_theme(app_home: &std::path::Path) -> Option<serde_json::Value> {
@@ -1306,6 +1345,8 @@ pub fn restore_base(
     app_home: &std::path::Path,
     write_pi: bool,
     pi_dir: Option<&str>,
+    write_pig: bool,
+    pig_dir: Option<&str>,
 ) -> Result<serde_json::Value, String> {
     let base_path = app_home.join("themes").join(format!("{BASE_THEME}.json"));
     let text =
@@ -1318,12 +1359,23 @@ pub fn restore_base(
     } else {
         None
     };
+    let pig_target = if write_pig {
+        Some(write_pig_theme(&theme, pig_dir)?)
+    } else {
+        None
+    };
     let mut out = serde_json::Map::new();
     out.insert("ok".into(), serde_json::Value::Bool(true));
     out.insert("base".into(), serde_json::Value::Bool(true));
     out.insert(
         "pi_theme".into(),
         pi_target
+            .map(|p| serde_json::Value::String(p.to_string_lossy().into_owned()))
+            .unwrap_or(serde_json::Value::Null),
+    );
+    out.insert(
+        "pig_theme".into(),
+        pig_target
             .map(|p| serde_json::Value::String(p.to_string_lossy().into_owned()))
             .unwrap_or(serde_json::Value::Null),
     );
@@ -1387,6 +1439,8 @@ pub fn generate(
     title: &str,
     write_pi: bool,
     pi_dir: Option<&str>,
+    write_pig: bool,
+    pig_dir: Option<&str>,
 ) -> Result<GenerateOutput, String> {
     if !cover.exists() {
         return Err(format!("no cover at {}", cover.display()));
@@ -1403,6 +1457,11 @@ pub fn generate(
     let theme = build_theme(&r, base.as_ref(), accent_lc);
     let pi_target = if write_pi {
         Some(write_pi_theme(&theme, pi_dir)?)
+    } else {
+        None
+    };
+    let pig_target = if write_pig {
+        Some(write_pig_theme(&theme, pig_dir)?)
     } else {
         None
     };
@@ -1557,11 +1616,19 @@ pub fn generate(
             .map(|p| serde_json::Value::String(p.to_string_lossy().into_owned()))
             .unwrap_or(serde_json::Value::Null),
     );
+    out.insert(
+        "pig_theme".into(),
+        pig_target
+            .clone()
+            .map(|p| serde_json::Value::String(p.to_string_lossy().into_owned()))
+            .unwrap_or(serde_json::Value::Null),
+    );
     Ok(GenerateOutput {
         payload: serde_json::Value::Object(out),
         theme_path,
         wallpaper_path: wall_path,
         pi_theme: pi_target,
+        pig_theme: pig_target,
     })
 }
 

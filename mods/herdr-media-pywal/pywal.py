@@ -591,13 +591,24 @@ def pi_theme(palette):
     }
 
 
-def write_pi_theme(palette, explicit_dir=None):
-    """`<pi agent dir>/themes/artwork.json` — the file pi reloads while it is the active theme."""
-    raw = explicit_dir or os.environ.get("PI_CODING_AGENT_DIR") or (Path.home() / ".pi" / "agent")
-    target = Path(raw).expanduser() / "themes" / f"{PI_THEME_NAME}.json"
+def write_theme_file(palette, agent_dir):
+    """`<agent dir>/themes/artwork.json` — the file a client reloads while it is the active theme."""
+    target = Path(agent_dir).expanduser() / "themes" / f"{PI_THEME_NAME}.json"
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(json.dumps(pi_theme(palette), indent=2) + "\n", encoding="utf-8")
     return target
+
+
+def write_pi_theme(palette, explicit_dir=None):
+    """pi's copy: the file pi reloads while `artwork` is the theme it has active."""
+    raw = explicit_dir or os.environ.get("PI_CODING_AGENT_DIR") or (Path.home() / ".pi" / "agent")
+    return write_theme_file(palette, raw)
+
+
+def write_pig_theme(palette, explicit_dir=None):
+    """PiG's copy: same document, same roles — PiG reloads the active user theme the same way."""
+    raw = explicit_dir or os.environ.get("PIG_CODING_AGENT_DIR") or (Path.home() / ".pig" / "agent")
+    return write_theme_file(palette, raw)
 
 
 # ---- entry ------------------------------------------------------------------
@@ -642,6 +653,9 @@ def main(argv):
     ap.add_argument("--write-pi-theme", action="store_true",
                     help="also colour pi: <pi agent dir>/themes/artwork.json")
     ap.add_argument("--pi-agent-dir", help="pi's agent folder; default PI_CODING_AGENT_DIR or ~/.pi/agent")
+    ap.add_argument("--write-pig-theme", action="store_true",
+                    help="also colour PiG: <pig agent dir>/themes/artwork.json")
+    ap.add_argument("--pig-agent-dir", help="PiG's agent folder; default PIG_CODING_AGENT_DIR or ~/.pig/agent")
     ap.add_argument("--base", action="store_true",
                     help="map the base theme instead of a cover and write nothing else (put pi back)")
     args = ap.parse_args(argv)
@@ -650,13 +664,15 @@ def main(argv):
     base_path = home / "themes" / f"{BASE_THEME}.json"
     base = json.loads(base_path.read_text(encoding="utf-8")) if base_path.exists() else None
 
-    # The restore path: no cover is read, and only pi has to hear about it.
+    # The restore path: no cover is read, and only the clients have to hear about it.
     if args.base:
         if base is None:
             print(json.dumps({"ok": False, "error": f"no base theme at {base_path}"}))
             return 1
         target = write_pi_theme(base, args.pi_agent_dir) if args.write_pi_theme else None
-        print(json.dumps({"ok": True, "base": True, "pi_theme": str(target) if target else None}))
+        pig_target = write_pig_theme(base, args.pig_agent_dir) if args.write_pig_theme else None
+        print(json.dumps({"ok": True, "base": True, "pi_theme": str(target) if target else None,
+                          "pig_theme": str(pig_target) if pig_target else None}))
         return 0
 
     if not args.cover:
@@ -675,8 +691,10 @@ def main(argv):
     cl = clusters(cover)
     r = roles(cl)
     theme = build_theme(r, base)
-    # One palette, two windows: pi reads the colours herdr's theme just got, mapped onto pi's roles.
+    # One palette, three windows: pi and PiG read the colours herdr's theme just got, mapped onto
+    # their roles.
     pi_target = write_pi_theme(theme, args.pi_agent_dir) if args.write_pi_theme else None
+    pig_target = write_pig_theme(theme, args.pig_agent_dir) if args.write_pig_theme else None
 
     # The wallpaper: the base's grid, re-hued, then toned so its flat band is the theme background.
     width, height = (int(v) for v in args.size.lower().split("x"))
@@ -721,6 +739,7 @@ def main(argv):
         "flat": flat_hex,
         "background": theme["background"],
         "pi_theme": str(pi_target) if pi_target else None,
+        "pig_theme": str(pig_target) if pig_target else None,
     }))
     return 0
 
