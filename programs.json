@@ -4,6 +4,11 @@
       "name": "Pi",
       "icon": "custom-icons/pi.svg",
       "tint": false
+    },
+    "pig": {
+      "name": "PiG",
+      "icon": "custom-icons/pig.svg",
+      "tint": true
     }
   }
 }
