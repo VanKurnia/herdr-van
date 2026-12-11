@@ -288,8 +288,9 @@ export default class Agents {
     if (a.status === "working") return svg("mods/herdr-van/icons/spinner.svg").size(12).mx(1).flex_none().text_color(t.working).spin(900);
     if (a.status === "blocked" && compact) return div().size(14).flex_none().rounded(4).bg(t.blocked + "26").text_size(10.5).font_bold().text_color(t.blocked).flex().items_center().justify_center().child("!");
     if (a.status === "blocked") return div().flex_none().px(6).h(18).rounded(5).bg(t.blocked + "26").text_size(10.5).font_semibold().text_color(t.blocked).flex().items_center().child("Needs you");
-    // Idle: a ring; done: a dot.
-    if (a.status === "idle") return div().size(7).mx(3).flex_none().rounded(4).border(1.5).border_color(t.idle ?? t.dim);
+    // Idle says nothing: a standby agent doesn't ask for attention. The same 13 px is kept
+    // so names on every card still line up.
+    if (a.status === "idle") return div().size(7).mx(3).flex_none();
     return div().size(7).mx(3).flex_none().rounded(4).bg(a.status === "done" ? color : t.dim + "00");
   }
 
@@ -524,13 +525,9 @@ export default class Agents {
             )
             .when(Boolean(machine), (el) => el.child(div().flex_none().text_size(10).text_color(t.dim).child(machine)))
             .child(div().flex_1())
-            .when(subs.length > 0, (el) => el.child(fold(a, subs)))
+            // The sub-agent chevron shows only while the pointer is on its row.
+            .when(hot && subs.length > 0, (el) => el.child(fold(a, subs)))
             .when(hot, (el) => el.child(pin))
-            .when(hot, (el) =>
-              el.child(
-                tool("settle", "layers", "Settle: put its tab away", () => run("tab.settle", { id: a.tab })),
-              ),
-            )
             .when(!hot && Boolean(when), (el) =>
               el.child(div().flex_none().text_size(10.5).text_color(t.dim).child(duration(now - when))),
             )
