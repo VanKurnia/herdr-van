@@ -217,9 +217,14 @@ points back at Diff.
   minimizes where herdr-tui would detach. A literal Ctrl+B goes out through
   `hc(["keys", terminal, "ctrl+b"])`.
 
-**Pi logo** `custom-icons/pi.svg` is the official `pi.dev/logo-auto.svg`, wired
-by `programs.json` (`pi` → `custom-icons/pi.svg`, `tint: false` so it keeps its
-colors).
+**PiG logo** `custom-icons/pig.svg` is Lucide's `disc-2` (two concentric
+circles and a centre dot, `stroke="currentColor"`, stroke-width 2), wired by
+`programs.json` under both `pi` and `pig` — the app reports the agent as `pig`,
+so the `pi` entry carries `"match": ["pig"]` — with `tint: true` so it draws
+as a one-colour glyph in the row's own text colour. The pane header's Pi
+Changes panel mark (`mods/herdr-van/pane.js`, `PANEL.icon`) uses the same file.
+The official `pi.dev/logo-auto.svg` mark is kept as `custom-icons/pi.svg`; it
+is no longer wired to the agent, only pickable as a space icon.
 
 **Brand config** `herdr-van-config.json` at the Herdr home root:
 `{"brand": {"name": ""}}` means this computer's username, any string pins it.

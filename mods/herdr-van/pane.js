@@ -35,7 +35,7 @@ function folder(cwd) {
 
 // A mod pane carries no program, so `title` is the mod's own name and there is no icon to
 // inherit: the panel this layout opens is named and drawn here instead.
-const PANEL = { mod: "herdr-filechanges", label: "Pi Changes", icon: "custom-icons/pi.svg" };
+const PANEL = { mod: "herdr-filechanges", label: "Pi Changes", icon: "custom-icons/pig.svg" };
 
 // The program's own report first; the key and name are the fallbacks.
 function isPi(p) {
@@ -111,7 +111,7 @@ export default class Pane {
       ? PANEL.label
       : p.name
         || ((p.program?.agent || p.program?.shell) && p.program.name) || p.title || p.program?.name || "shell";
-    const pic = modPane ? icon({ icon: PANEL.icon }, 14) : icon(p.program, 14, t.dim);
+    const pic = modPane ? icon({ icon: PANEL.icon, tint: true }, 14, t.dim) : icon(p.program, 14, t.dim);
     const st = p.status;
     const pane = p.pane;
     const bottom = paneFrame(layout())?.header?.position === "bottom";
