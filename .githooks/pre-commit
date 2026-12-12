@@ -16,4 +16,4 @@ if [ -f "$sync" ]; then
 else
   echo "herdr-van: sync tool not found at $sync; skipping the sync" >&2
 fi
-git add -A -- layouts themes backgrounds custom-icons custom-gif programs.json
+git add -A -- layouts themes backgrounds custom-icons custom-gif programs.json mods-config

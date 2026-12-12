@@ -112,8 +112,17 @@ The sidebar name is one string in `~/.config/herdr-app/mods-config/herdr-van.jso
 { "brand": { "name": "Lucavien" } }
 ```
 
-That file is personal and is not in either repo. An older copy at
-`~/.config/herdr-app/herdr-van-config.json` is still read if the new one is
+That file is yours, not the repo's. This repo carries the template it is copied from —
+`mods-config/herdr-van.example.json`:
+
+```sh
+mkdir -p ~/.config/herdr-app/mods-config
+cp mods-config/herdr-van.example.json ~/.config/herdr-app/mods-config/herdr-van.json
+```
+
+Leave `name` empty to show your username instead. The template is generated from your live
+`mods-config/herdr-van.json` by the sync tool with the value reset, so edit the live file, not the
+template. An older copy at `~/.config/herdr-app/herdr-van-config.json` is still read if the new one is
 missing, so a config from before the move keeps working.
 
 Empty (`""`) shows your username instead. Hovering the name always shows

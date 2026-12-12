@@ -1,0 +1,6 @@
+{
+  "_": "Copy to ~/.config/herdr-app/mods-config/herdr-van.json (same name, no .example) and edit. Empty brand name = this computer's username (else Herdr); any string pins it.",
+  "brand": {
+    "name": ""
+  }
+}
