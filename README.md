@@ -36,7 +36,8 @@ backdrop — no boxes, no bottom bar, no clutter.
 - **What's playing.** The bottom of the sidebar shows the cover art, title and
   artist of whatever plays on this machine, over a small live spectrum. The
   music-note button in the footer turns it off and back on; see
-  [mods/media/README.md](mods/media/README.md) for what it needs.
+  [media's README](https://github.com/VanKurnia/herdr-mods/blob/main/mods/media/README.md)
+  for what it needs.
 - **Ctrl+B, like the TUI.** A small mod brings the [Herdr TUI](https://herdr.dev/tui)'s
   prefix into the app: Ctrl+B, then a key. Nothing opens over the terminal — a
   `⌥ Prefix` badge appears in the footer while it waits (on the rail, the bare
@@ -50,15 +51,23 @@ Open Herdr, start a coding agent, and paste this:
 Read ~/.config/herdr-app/AGENTS.md, then add this layout: https://github.com/VanKurnia/herdr-van
 ```
 
-That's the whole install. The agent reads this repo, copies the files into
-`~/.config/herdr-app`, merges the three key bindings, runs `herdr-app check` on
-each mod, and switches to `herdr-van`. (It's the same "tell your agent" line
-herdr.dev puts on its own layout pages.)
+That's the whole install. The agent reads this repo, installs the mods from
+[herdr-mods](https://github.com/VanKurnia/herdr-mods) into
+`~/.config/herdr-app/mods/` (the list is in `mods.json`), copies the look files
+into `~/.config/herdr-app`, merges the three key bindings, runs
+`herdr-app check` on each mod, and switches to `herdr-van`. (It's the same
+"tell your agent" line herdr.dev puts on its own layout pages.)
 
-**Rather do it yourself?** Copy `layouts/`, `mods/`, `themes/`,
-`backgrounds/`, `custom-icons/`, `custom-gif/` and `programs.json` into
-`~/.config/herdr-app`, add the [three keys](#keys), then run `layout.switch` to
-`herdr-van`.
+**Rather do it yourself?** Two repos, both by copy.
+
+1. Mods — clone [herdr-mods](https://github.com/VanKurnia/herdr-mods) and copy
+   `mods/*` into `~/.config/herdr-app/mods/`. Every folder named in `mods.json`
+   is needed for the full look; the `optional` note there says what each one
+   buys, and the layout still renders without them.
+2. Look — copy `layouts/`, `themes/`, `backgrounds/`, `custom-icons/`,
+   `custom-gif/` and `programs.json` from this repo into `~/.config/herdr-app`.
+
+Then add the [three keys](#keys) and run `layout.switch` to `herdr-van`.
 
 Use real copies, **not symlinks** — Herdr's asset loader doesn't follow them, so
 the icons and the background silently go missing.
@@ -72,10 +81,10 @@ the icons and the background silently go missing.
   Nerd Font glyphs.
 - Roughly a 1080p window. The backdrop is 2560×1440 and cover-fits.
 - `python` on PATH for the now-playing row at the bottom of the sidebar, plus the
-two dependency groups in [mods/media/README.md](mods/media/README.md). They are
-installed into that mod's `vendor/`, which is not committed (52 MB of it is
-numpy). Without them the row says `Media helper offline` and points at that
-README.
+two dependency groups in [media's README](https://github.com/VanKurnia/herdr-mods/blob/main/mods/media/README.md).
+They are installed into the Herdr home's shared `vendor/`, which is not
+committed (52 MB of it is numpy). Without them the row says
+`Media helper offline` and points at that README.
 
 ## Keys
 
@@ -97,11 +106,15 @@ badge never appears without the mod that sets it.
 
 ## Make it yours
 
-The sidebar name is one string in `~/.config/herdr-app/herdr-van-config.json`:
+The sidebar name is one string in `~/.config/herdr-app/mods-config/herdr-van.json`:
 
 ```json
 { "brand": { "name": "Lucavien" } }
 ```
+
+That file is personal and is not in either repo. An older copy at
+`~/.config/herdr-app/herdr-van-config.json` is still read if the new one is
+missing, so a config from before the move keeps working.
 
 Empty (`""`) shows your username instead. Hovering the name always shows
 "Herdr". Edits apply live.
@@ -111,11 +124,14 @@ Empty (`""`) shows your username instead. Hovering the name always shows
 For whoever maintains it: the live Herdr home is the source of truth. Editing
 there and committing here is the flow, so the hook at `.githooks/pre-commit`
 runs `tools/sync-from-live.ps1` and then stages **only** what the sync writes —
-`mods/`, `layouts/`, `themes/`, `backgrounds/`, `custom-icons/`,
-`custom-gif/` and
+`layouts/`, `themes/`, `backgrounds/`, `custom-icons/`, `custom-gif/` and
 `programs.json`. Nothing else is staged, so a stray file shows up in
 `git status` instead of riding along unread; commit it yourself if it belongs.
 The hook is tracked (unlike a file in `.git/hooks/`) so the rule is reviewable.
+
+The mods are a separate repo ([herdr-mods](https://github.com/VanKurnia/herdr-mods))
+with the same flow, pointed at `mods/` instead of the look files. This repo no
+longer carries any mod code: `mods.json` is the dependency list.
 
 Activate it once per clone — `core.hooksPath` is local config, not a tracked
 file:
@@ -124,13 +140,10 @@ file:
 git config core.hooksPath .githooks
 ```
 
-`bench/results/` is tracked on purpose: a benchmark run adds one file, and
-whoever runs it stages that file.
-
 ## What it touches
 
-Nothing leaves your machine. For honesty's sake, here's every program these mods
-run:
+Nothing leaves your machine. For honesty's sake, here's every program the mods
+in [herdr-mods](https://github.com/VanKurnia/herdr-mods) run:
 
 - `git status` / `rev-parse` for each space, so it can show branch and
   ahead-behind. Runs on the space's machine if the space lives on another one.
@@ -145,7 +158,9 @@ No network, no `fetch`, nothing written outside `~/.config/herdr-app`.
 
 ## Built from
 
-`layouts/herdr-van.json` is a clone of the shipped `main` layout. `mods/herdr-van/`
+`layouts/herdr-van.json` is a clone of the shipped `main` layout. The code behind
+every part below lives in [herdr-mods](https://github.com/VanKurnia/herdr-mods);
+the `mods/...` paths are relative to that repo. `mods/herdr-van/`
 is the window's chrome in one folder — tab bar, spaces list, agents list, brand
 row, footer, and a pane header that reworks the shipped one — each a part of the
 same mod, built from the shipped `spaces`, `agents`, `tabs`, `workspace-chrome`

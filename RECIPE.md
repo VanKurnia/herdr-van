@@ -16,6 +16,12 @@ Read ~/.config/herdr-app/AGENTS.md, then add this layout: https://github.com/Van
 The rest of this file is the brief: enough for an agent to rebuild it from an
 empty folder, or to review a change to it.
 
+**The layout is the look only** — `layouts/herdr-van.json` plus a theme, a backdrop, the icons and the
+clips. Every mod it composes lives in a separate repo,
+[herdr-mods](https://github.com/VanKurnia/herdr-mods), and is installed into
+`~/.config/herdr-app/mods/`; `mods.json` here is the list. In this file, `mods/...` paths are
+relative to that repo.
+
 ## What you see
 
 Left to right. A transparent sidebar (268px) over the grid: a blue Lucide

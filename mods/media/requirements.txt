@@ -1,8 +1,0 @@
-# Installed by tools/sync-from-live.ps1 into the shared ~/.config/herdr-app/vendor/, which
-# tools/gen_levels_vectors.py puts on sys.path before importing them.
-#
-# The helper that runs is the Rust binary in .rust/, so nothing here is a runtime dependency: these
-# are what regenerates the DSP golden vectors. The pywal mod pins the same two, so one copy serves
-# both, and its parity tests are the other reader.
-numpy==2.5.5
-Pillow==13.0.0

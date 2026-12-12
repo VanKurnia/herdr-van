@@ -3,14 +3,8 @@ jsconfig.json
 gpui-kit.d.ts
 *.error
 
-# Installed into the mod by hand, not committed: see mods/media/README.md.
-mods/media/vendor/
-__pycache__/
-*.pyc
-
 # Advisor plans: local scratch, not part of the build.
 .plans/
 
-# Built by tools/gif-frames: frames generated from the clips in custom-gif/.
-target/
+# Frames generated from the clips in custom-gif/.
 custom-gif/play-cache/

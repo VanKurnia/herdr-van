@@ -1,0 +1,21 @@
+{
+  "_": "The code this layout composes. Install each mod folder into ~/.config/herdr-app/mods/ (real copies, not symlinks) before switching to herdr-van.",
+  "repo": "https://github.com/VanKurnia/herdr-mods",
+  "mods": [
+    "herdr-van",
+    "media",
+    "floating-gif",
+    "herdr-media-pywal",
+    "herdr-filechanges",
+    "herdr-tui-prefix"
+  ],
+  "shipped": ["menu", "new-menu", "picker"],
+  "optional": {
+    "media": "the now-playing row and the footer transport; without it the footer shows neither",
+    "floating-gif": "the footer's GIF button",
+    "herdr-media-pywal": "colours that follow the cover",
+    "herdr-filechanges": "the pane header's Pi Changes button",
+    "herdr-tui-prefix": "Ctrl+B, prefix+g and prefix+r, and the footer's prefix badge"
+  },
+  "personal": ["mods-config/herdr-van.json"]
+}

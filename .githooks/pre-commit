@@ -1,10 +1,9 @@
 #!/bin/sh
-# Syncs the live Herdr home into this repo, then stages exactly what the sync wrote.
-# Tracked so the rule is reviewable; activate once with:
+# Syncs the live Herdr home's look files into this repo, then stages exactly what the sync wrote.
+# Tracked so the rule is reviewable; activate once per clone with:
 #   git config core.hooksPath .githooks
-# The home is the source of truth. Everything else stays unstaged, so a stray file
-# shows up in `git status` instead of riding along unread.
+# The home is the source of truth. The mods are not staged here: they live in herdr-mods.
 set -e
 repo="$(git rev-parse --show-toplevel)"
 pwsh -NoProfile -File "$repo/tools/sync-from-live.ps1" >/dev/null
-git add -A -- mods layouts themes backgrounds custom-icons custom-gif programs.json
+git add -A -- layouts themes backgrounds custom-icons custom-gif programs.json

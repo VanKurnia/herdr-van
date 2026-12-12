@@ -1,5 +1,0 @@
-# Installed by tools/sync-from-live.ps1 into the shared ~/.config/herdr-app/vendor/, which pywal.py
-# and its parity tests put on sys.path before importing them. The media mod pins the same two, so one
-# copy serves both. Nothing here is a runtime dependency: the mod runs the Rust binary in .rust/.
-numpy==2.5.5
-Pillow==13.0.0
