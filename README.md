@@ -122,16 +122,21 @@ Empty (`""`) shows your username instead. Hovering the name always shows
 ## Keeping this repo in step
 
 For whoever maintains it: the live Herdr home is the source of truth. Editing
-there and committing here is the flow, so the hook at `.githooks/pre-commit`
-runs `tools/sync-from-live.ps1` and then stages **only** what the sync writes —
-`layouts/`, `themes/`, `backgrounds/`, `custom-icons/`, `custom-gif/` and
-`programs.json`. Nothing else is staged, so a stray file shows up in
-`git status` instead of riding along unread; commit it yourself if it belongs.
-The hook is tracked (unlike a file in `.git/hooks/`) so the rule is reviewable.
+there and committing here is the flow. The sync tool is shared by every repo
+and lives in [herdr-mods](https://github.com/VanKurnia/herdr-mods): its
+`sync.json` lists each repo and the paths it owns, and here the hook calls it
+with `-Repo herdr-van`, which then stages **only** `layouts/`, `themes/`,
+`backgrounds/`, `custom-icons/`, `custom-gif/` and `programs.json`. Nothing
+else is staged, so a stray file shows up in `git status` instead of riding
+along unread; commit it yourself if it belongs.
 
-The mods are a separate repo ([herdr-mods](https://github.com/VanKurnia/herdr-mods))
-with the same flow, pointed at `mods/` instead of the look files. This repo no
-longer carries any mod code: `mods.json` is the dependency list.
+The hook is tracked (unlike a file in `.git/hooks/`) so the rule is reviewable.
+It looks for the tool at `$HERDR_SYNC`, else at `../herdr-mods/tools/sync-from-live.ps1`
+(keep the two checkouts as siblings), and simply skips the sync when neither
+exists.
+
+The mods are that other repo, with the same flow. This repo no longer carries
+any mod code: `mods.json` is the dependency list.
 
 Activate it once per clone — `core.hooksPath` is local config, not a tracked
 file:

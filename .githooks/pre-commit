@@ -1,9 +1,19 @@
 #!/bin/sh
 # Syncs the live Herdr home's look files into this repo, then stages exactly what the sync wrote.
+#
+# The sync tool is shared by every repo and lives in herdr-mods: it reads that repo's sync.json,
+# which lists each repo and the paths it owns. Point $HERDR_SYNC at it, or keep the two checkouts as
+# siblings. Without the tool the hook still commits: it only skips the sync.
+#
 # Tracked so the rule is reviewable; activate once per clone with:
 #   git config core.hooksPath .githooks
-# The home is the source of truth. The mods are not staged here: they live in herdr-mods.
 set -e
 repo="$(git rev-parse --show-toplevel)"
-pwsh -NoProfile -File "$repo/tools/sync-from-live.ps1" >/dev/null
+sync="$HERDR_SYNC"
+[ -z "$sync" ] && sync="$repo/../herdr-mods/tools/sync-from-live.ps1"
+if [ -f "$sync" ]; then
+  pwsh -NoProfile -File "$sync" -Repo herdr-van >/dev/null
+else
+  echo "herdr-van: sync tool not found at $sync; skipping the sync" >&2
+fi
 git add -A -- layouts themes backgrounds custom-icons custom-gif programs.json
