@@ -8,7 +8,7 @@
 // `address`) or "name" (an `address`, and the current `name`). The prefix opens
 // the jump list the same way ({ part: "jump" }).
 
-import { View } from "gpui-kit";
+import { View, div } from "gpui-kit";
 import { props } from "herdr";
 import Tabs from "./tabs.js";
 import Spaces from "./spaces.js";
@@ -38,8 +38,8 @@ export default class HerdrVan extends View {
   pick(cfg, cx) {
     this.name = partName(cfg);
     const Part = PARTS[this.name];
-    if (!Part) throw new Error(`herdr-van: unknown part "${this.name}"`);
-    this.part = new Part();
-    this.part.init(cfg, cx);
+    if (!Part) this.part = { render: () => div().p(10).child(`herdr-van: unknown part "${this.name}"`) };
+    else this.part = new Part();
+    if (Part) this.part.init(cfg, cx);
   }
 }

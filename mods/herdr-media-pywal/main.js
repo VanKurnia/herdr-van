@@ -24,6 +24,9 @@ const THEME = "pywal"; // written here, applied here
 const BASE_THEME = "tokyo-night"; // the theme to come back to
 const BASE_WALLPAPER = "backgrounds/tokyo-grid.png";
 const FLAG = "herdr-media-pywal.disabled"; // sticky: the user turned it off
+// The same flag also lives in a file of its own — mods-config/herdr-media-pywal.json — so it is kept
+// when the layout is switched and can be edited by hand. localStorage stays the copy the render reads.
+const configPath = () => `${appHome()}/mods-config/herdr-media-pywal.json`;
 
 // GlazeWM wears the palette too: focused border ← accent, other windows ← ansi[8], the pair its config
 // already carried by hand. It has no colour IPC, so the borders follow by rewriting the two anchored
@@ -98,6 +101,25 @@ export default class MediaPywal extends View {
     this.disabled = localStorage.getItem(FLAG) === "1";
     if (checking()) return;
     this.log(`init: following covers; log at ${dataDir()}/log.txt`);
+    cx.spawn(async (cx) => {
+      await this.loadConfig();
+      cx.notify();
+    });
+    // A hand edit to the config applies live: one watch on the folder that holds it, settled by the
+    // fact that this mod writes the same values back on a toggle.
+    cx.spawn(async (cx) => {
+      for (;;) {
+        try {
+          const changed = await watchFolder(`${home()}/mods-config`);
+          if (!changed.some((path) => /herdr-media-pywal\.json$/.test(String(path)))) continue;
+          await this.loadConfig();
+          cx.notify();
+          this.sync(cx);
+        } catch {
+          await cx.sleep(3000);
+        }
+      }
+    });
     cx.spawn((cx) => this.observe(cx));
     // A loop, not a timer: a callback that throws takes its timer with it, and this mod has already
     // died that way once. Every pass is caught, so one bad generation cannot stop the colours for
@@ -156,9 +178,36 @@ export default class MediaPywal extends View {
     this.watch = null;
   }
 
+  // Read from mods-config/herdr-media-pywal.json when this copy starts and whenever that file is
+  // saved, and written back on every toggle. With no file yet, the localStorage copy is written out,
+  // so a person who already turned this off keeps it off.
+  async loadConfig() {
+    try {
+      const text = await readTextFile(configPath());
+      const cfg = text ? JSON.parse(text) : null;
+      if (typeof cfg?.disabled !== "boolean" || cfg.disabled === this.disabled) return;
+      this.disabled = cfg.disabled;
+      localStorage.setItem(FLAG, this.disabled ? "1" : "0");
+    } catch {
+      this.saveConfig();
+    }
+  }
+
+  saveConfig() {
+    if (checking()) return;
+    const body = {
+      _: "herdr-media-pywal: the sticky off switch. Written by the mod; a hand edit applies live.",
+      disabled: this.disabled,
+    };
+    nfs.mkdir(`${home()}/mods-config`, { recursive: true })
+      .then(() => writeTextFile(configPath(), `${JSON.stringify(body, null, 2)}\n`))
+      .catch(() => { /* the flag still holds for this session */ });
+  }
+
   toggle(cx) {
     this.disabled = !this.disabled;
     localStorage.setItem(FLAG, this.disabled ? "1" : "0");
+    this.saveConfig();
     this.applied = null;
     notify({
       title: this.disabled ? "Colours follow the artwork: off" : "Colours follow the artwork: on",

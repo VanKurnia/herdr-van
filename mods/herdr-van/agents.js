@@ -7,6 +7,7 @@ import { div, svg } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle, InputState, Input } from "gpui-base";
 import { agents, terminals, panes, focused, spaces, run, theme, shared, setShared, setAgentOrder, openOverlay, closeOverlay, props } from "herdr";
 import { hidden, narrow, icon, menuCard, spaceColors, spaceFill, sectionTitle, treeLines } from "./lib.js";
+import { armed } from "./links.js";
 
 // Drops the status glyph, spinner and separator an agent puts before its title, and Codex's
 // `[ ! ]` mark; stops at an opening bracket so a bracketed title keeps it, and keeps a
@@ -658,7 +659,7 @@ export default class Agents {
           .h(28)
           .items_center()
           .justify_center()
-          .when(collapsed && Boolean(shared("prefix.armed")), (el) =>
+          .when(collapsed && armed(), (el) =>
             el.child(svg("mods/herdr-van/icons/option.svg").size(14).text_color(t.accent)),
           ),
       );

@@ -5,6 +5,7 @@ import { View } from "gpui-kit";
 import { closeOverlay, openOverlay, props, spaces, theme } from "herdr";
 import { menuCard } from "./lib.js";
 import { liveByAddress, procsOf, stopProc } from "./runner.js";
+import { OVERLAYS } from "./links.js";
 
 export default class SpaceMenu extends View {
   init(_props, cx) {
@@ -26,7 +27,7 @@ export default class SpaceMenu extends View {
         label: `Stop ${running.length} process${running.length > 1 ? "es" : ""}`,
         pick: () => running.forEach(stopProc),
       }] : []),
-      { icon: "layers", rule: true, label: "Space…", pick: () => openOverlay({ mod: "menu", kind: "popup", width: 200, height: 260, props: { tab: "space", target: { id: space } } }) },
+      { icon: "layers", rule: true, label: "Space…", pick: () => openOverlay({ mod: OVERLAYS.spaceMenu, kind: "popup", width: 200, height: 260, props: { tab: "space", target: { id: space } } }) },
     ];
     return menuCard(t, {
       handle: this.handle,

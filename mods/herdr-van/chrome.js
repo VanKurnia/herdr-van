@@ -1,7 +1,8 @@
 import { div, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { theme, run, props, window, updates, exec, readTextFile, watchFolder, appHome, shared, setShared, checking } from "herdr";
+import { theme, run, props, window, updates, exec, readTextFile, watchFolder, appHome, shared, checking } from "herdr";
 import { findBlock, narrow, toggleSidebar } from "./lib.js";
+import { MEDIA, GIF, OVERLAYS, armed } from "./links.js";
 
 // The GIF windows are owned by their own launcher block (the invisible `gif` entry in this
 // layout's `floating` array), because a window cannot hold the button that opens it — the mod
@@ -9,7 +10,7 @@ import { findBlock, narrow, toggleSidebar } from "./lib.js";
 // the same dialog the palette opens: pick one clip or ten, and the launcher opens a window for
 // each. "Hide all" lives in the chooser, next to the list it belongs to.
 function openGifChooser() {
-  run("mod.open", { name: "floating-gif" });
+  run("mod.open", { name: GIF.chooser });
 }
 
 // The footer's transport slot: three 26 px buttons wide, and the same width when it shows the clock, so
@@ -40,10 +41,11 @@ const clock = (seconds) => {
 };
 
 // ── Brand config ─────────────────────────────────────────────
-// The name lives in herdr-van-config.json at the Herdr home root
-// ({"brand": {"name": "..."}}). Empty = this computer's username
-// (else "Herdr"); any string pins it. Hovering the brand always
-// reveals "Herdr". Edits apply live.
+// The name lives in mods-config/herdr-van.json ({"brand": {"name": "..."}}).
+// The older home-root herdr-van-config.json is still read, so a copy made
+// before the move keeps working. Empty = this computer's username (else
+// "Herdr"); any string pins it. Hovering the brand always reveals "Herdr".
+// Edits apply live.
 
 export default class Chrome {
   init(_props, cx) {
@@ -55,12 +57,7 @@ export default class Chrome {
     // corner stays a logo and a name until the person reaches for it, and the sidebar below never
     // makes them appear.
     this.blockHover = false;
-    // Nothing can be waiting for a prefix key at start: a crash mid-prefix
-    // leaves the flag set, and the badge would stay lit forever.
-    if (props()?.part === "footer") {
-      if (shared("prefix.armed")) setShared("prefix.armed", false);
-      return;
-    }
+    if (props()?.part === "footer") return;
     // The brand is the only part that shows the name, so `whoami`, the config watcher
     // and the symlink probe belong to that part alone.
     this.brandUser = null; // null = resolving (shows fallback), or unresolvable
@@ -76,13 +73,23 @@ export default class Chrome {
       cx.notify();
     });
     const home = appHome();
-    const file = `${home}/herdr-van-config.json`;
+    const configs = `${home}/mods-config`;
+    // Our own configs live in mods-config/ (the rule is in AGENTS.local.md). The
+    // home-root file is still read, second: the move is one file, and a copy from
+    // before it must not lose the person's name.
+    const candidates = [`${configs}/herdr-van.json`, `${home}/herdr-van-config.json`];
+    const isConfig = (path) => /(^|[\\/])(herdr-van\.json|herdr-van-config\.json)$/.test(path);
     const load = async (cx) => {
-      try {
-        const text = await readTextFile(file);
-        const cfg = text ? JSON.parse(text) : null;
-        this.brandFixed = typeof cfg?.brand?.name === "string" ? cfg.brand.name : "";
-      } catch { this.brandFixed = ""; }
+      let fixed = "";
+      for (const path of candidates) {
+        try {
+          const text = await readTextFile(path);
+          const cfg = text ? JSON.parse(text) : null;
+          fixed = typeof cfg?.brand?.name === "string" ? cfg.brand.name : "";
+          break;
+        } catch { /* try the next candidate */ }
+      }
+      this.brandFixed = fixed;
       cx.notify();
     };
     // The config may be a symlink into a repo: watch the real folder too,
@@ -92,11 +99,15 @@ export default class Chrome {
       try {
         for (;;) {
           const changed = await watchFolder(dir);
-          if (changed.some((p) => p.endsWith("herdr-van-config.json"))) await load(cx);
+          if (changed.some(isConfig)) await load(cx);
         }
       } catch { /* watcher ends with the copy */ }
     };
+    // The home watch is recursive on Windows and macOS, so it already covers
+    // mods-config/; watching that folder as well keeps the config live on the
+    // platforms where it is not.
     cx.spawn(async (cx) => { await watchLoop(home, cx); });
+    cx.spawn(async (cx) => { await watchLoop(configs, cx); });
     // A symlinked config points somewhere else, and an edit there changes that
     // folder, not this one. fs/promises can read files but cannot resolve a link
     // (no lstat/readlink), so only Windows — through powershell — can be asked,
@@ -105,7 +116,11 @@ export default class Chrome {
       const platform = window()?.platform;
       if (platform && platform !== "windows") return;
       try {
-        try { await readTextFile(file); } catch { return; }
+        let file = null;
+        for (const path of candidates) {
+          try { await readTextFile(path); file = path; break; } catch { /* next */ }
+        }
+        if (!file) return;
         const r = await exec("powershell", ["-NoProfile", "-Command", `(Get-Item ${JSON.stringify(file)}).Target`]);
         const target = (r.stdout || "").trim();
         if (target) {
@@ -130,16 +145,16 @@ export default class Chrome {
     if (props()?.part === "footer") {
       // The prefix mod publishes its waiting state; the badge is that state and
       // nothing else, so an idle footer says nothing about the prefix.
-      const armed = Boolean(shared("prefix.armed"));
+      const prefixArmed = armed();
       // The now-playing toggle, the gear, and the prefix badge: an accent chip
       // reading `⌥ Prefix`, right end.
       // On the rail it would crowd the gear, so the agents list's strip carries the
       // glyph alone instead (agents.js) and this row stays one gear; the
       // now-playing toggle is left out there for the same reason.
-      const media = findBlock("media");
+      const media = findBlock(MEDIA.block);
       const mediaOn = Boolean(media) && !media.hidden;
       // The media mod publishes what its transport draws: this footer cannot read its payload.
-      const now = shared("media.now");
+      const now = shared(MEDIA.state);
       const playing = mediaOn && now?.session && !now.stale;
       const transport = playing
         ? h_flex().id("media-transport").w(TRANSPORT_W).h(26).flex_none().items_center().justify_end().gap(0)
@@ -152,23 +167,23 @@ export default class Chrome {
           })
           .when(!this.transportHover, el => el.child(div().text_size(10).text_color(t.muted).child(clock(now.pos))))
           .when(this.transportHover, el => el
-            .child(this.button("media-prev", svg("mods/media/icons/prev.svg").size(11), () => run("media.prev")))
-            .child(this.button("media-toggle", svg(`mods/media/icons/${now.playing ? "pause" : "play"}.svg`).size(11), () => run("media.toggle")))
-            .child(this.button("media-next", svg("mods/media/icons/next.svg").size(11), () => run("media.next"))))
+            .child(this.button("media-prev", svg(MEDIA.icon("prev")).size(11), () => run(MEDIA.commands.prev)))
+            .child(this.button("media-toggle", svg(MEDIA.icon(now.playing ? "pause" : "play")).size(11), () => run(MEDIA.commands.toggle)))
+            .child(this.button("media-next", svg(MEDIA.icon("next")).size(11), () => run(MEDIA.commands.next))))
         : null;
       const nowPlaying = h_flex().id("media-toggle").size(28).flex_none().flex().items_center().justify_center().rounded(8)
         .text_color(mediaOn ? t.accent : t.muted).cursor_pointer()
         .tooltip(mediaOn ? "Turn the now-playing row off" : "Turn the now-playing row on")
         .hover(s => s.bg(t.hover).text_color(t.foreground))
         .on_click(() => run("layout.toggle", { id: "media" }))
-        .child(svg("mods/media/audio-lines.svg").size(14));
-      const floating = shared("floating-gif.on") === true; // absent means nothing chosen yet
+        .child(svg(MEDIA.rowIcon).size(14));
+      const floating = shared(GIF.state) === true; // absent means nothing chosen yet
       const gifButton = h_flex().id("gif-toggle").size(28).flex_none().flex().items_center().justify_center().rounded(8)
         .text_color(floating ? t.accent : t.muted).cursor_pointer()
         .tooltip(floating ? "Choose which GIFs float" : "Float GIFs from custom-gif")
         .hover(s => s.bg(t.hover).text_color(t.foreground))
         .on_click(() => openGifChooser())
-        .child(svg("mods/floating-gif/icon.svg").size(14));
+        .child(svg(GIF.icon).size(14));
       const gear = h_flex().id("settings").size(28).flex_none().flex().items_center().justify_center().gap(4).rounded(8)        .text_color(t.muted)
         .hover(s => s.bg(t.hover).text_color(t.foreground)).cursor_pointer()
         .on_click(() => run("app.settings")).child(svg(`mods/herdr-van/icons/settings.svg`).size(14))
@@ -188,8 +203,8 @@ export default class Chrome {
           // One slot at the right end, and its contents hug that end: the clock's right edge and the last
       // button's right edge are the same pixel, so the time does not float in the middle of the space
       // the buttons need. The three buttons fill the slot exactly (3 x 26 px).
-          .when(armed && !collapsed, el => el.child(badge))
-          .when(Boolean(transport) && !armed && !collapsed, el => el.child(transport)));
+          .when(prefixArmed && !collapsed, el => el.child(badge))
+          .when(Boolean(transport) && !prefixArmed && !collapsed, el => el.child(transport)));
     }
     // The brand's buttons are drawn only while the pointer is on the brand's own row: the search and
     // the sidebar toggle belong to this corner, not to the whole sidebar.
@@ -219,7 +234,7 @@ export default class Chrome {
             .child(div().font_semibold().text_color(t.foreground).truncate().child(this.brandHover ? "Herdr" : this.brandName())))
           .child(ansiUnderline(t)))))
       .when(railLogo, el => el.child(svg(`mods/herdr-van/icons/terminal.svg`).size(20).text_color(t.accent)))
-      .when(pointed && !collapsed, el => el.child(this.button("search", svg("mods/herdr-van/icons/search.svg").size(15), () => run("mod.open", { name: "picker" }))))
+      .when(pointed && !collapsed, el => el.child(this.button("search", svg("mods/herdr-van/icons/search.svg").size(15), () => run("mod.open", { name: OVERLAYS.picker }))))
       .when(pointed && !collapsed, el => el.child(this.button("spaces-toggle", svg("mods/herdr-van/icons/monitor.svg").size(15),
         () => run("layout.toggle", { id: "spaces" }),
         spacesShown ? "Hide the spaces section" : "Show the spaces section")))

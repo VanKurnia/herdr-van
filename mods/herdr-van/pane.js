@@ -9,6 +9,7 @@ import { View, div, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { panes, run, theme, shared, layout } from "herdr";
 import { icon, userHome } from "./lib.js";
+import { CHANGES } from "./links.js";
 
 // Match the first visible tab frame, including the active child of a stack.
 function paneFrame(node) {
@@ -35,7 +36,7 @@ function folder(cwd) {
 
 // A mod pane carries no program, so `title` is the mod's own name and there is no icon to
 // inherit: the panel this layout opens is named and drawn here instead.
-const PANEL = { mod: "herdr-filechanges", label: "Pi Changes", icon: "custom-icons/pig.svg" };
+const PANEL = { mod: CHANGES.block, label: CHANGES.label, icon: CHANGES.icon };
 
 // The program's own report first; the key and name are the fallbacks.
 function isPi(p) {
@@ -106,7 +107,7 @@ export default class Pane {
     const modPane = p.mod === PANEL.mod;
     // Whose changes the panel shows: it publishes that per tab (mods/herdr-filechanges),
     // because a mod pane carries no props a header could read. Muted, next to the name.
-    const watched = modPane ? shared("herdr-filechanges.panels")?.[p.tab] ?? null : null;
+    const watched = modPane ? shared(CHANGES.state)?.[p.tab] ?? null : null;
     const name = modPane
       ? PANEL.label
       : p.name

@@ -19,7 +19,9 @@ import { checking, closeOverlay, focused, hc, layout, nextCommand, notify, openO
 // goes quiet; a key after that reaches the terminal as typed.
 const WAIT = 4000;
 
-// The badge the footer shows is this mod's only state: true while a key is expected.
+// The badge the footer shows is this mod's only state: the value is when the wait ends, in epoch
+// milliseconds, so a copy that dies mid-prefix leaves a timestamp that has already passed instead of
+// an armed flag that never clears.
 const ARM = "prefix.armed";
 
 // prefix+g: the herdr-van jump popup, which lists every space, its tabs and the
@@ -91,7 +93,7 @@ export default class HerdrTuiPrefix extends View {
     // A check loads this mod for real; arming the prefix there would start a cancel timer
     // and a command loop that nothing ever answers.
     if (checking()) return;
-    setShared(ARM, true);
+    setShared(ARM, Date.now() + WAIT);
     cx.timer.after(WAIT, () => this.cancel());
     // The mod-specific binding beats the global/terminal opener while we wait.
     cx.spawn(async (cx) => {
@@ -105,13 +107,13 @@ export default class HerdrTuiPrefix extends View {
   // Esc, a click beside it, a layout switch or the app quitting closes this copy
   // without going through cancel().
   close() {
-    setShared(ARM, false);
+    setShared(ARM, 0);
   }
 
   // Clears the flag here as well: close() only runs on teardown, and the badge
   // should flip the moment the key is taken.
   cancel() {
-    setShared(ARM, false);
+    setShared(ARM, 0);
     closeOverlay(props().overlay);
   }
 

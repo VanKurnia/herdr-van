@@ -1,7 +1,7 @@
 import { View, div, image, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { theme, props, settings, window, checking, openOverlay, closeOverlay, nextCommand, shared } from "herdr";
-import { MOD, DIR, windowKey, sizeKey, on, setOn, picked, setPicked, sizeOf, setSize, listGifs } from "./store.js";
+import { theme, props, settings, window, checking, openOverlay, closeOverlay, nextCommand, shared, appHome, watchFolder } from "herdr";
+import { MOD, DIR, windowKey, sizeKey, on, setOn, picked, setPicked, sizeOf, setSize, listGifs, loadConfig, reloadConfig } from "./store.js";
 import { ensurePlayback } from "./cache.js";
 import { chooser } from "./picker.js";
 
@@ -25,6 +25,26 @@ export default class FloatingGif extends View {
     this.windows = new Map();
     this.signature = null;
     this.syncing = false;
+    // A check draws the mod once and starts neither the command loop nor the watcher: a watch left
+    // pending when the check tears the build down is reported as a stranded task.
+    if (checking()) return;
+    // The settings file first, then a watch on the folder that holds it: a hand edit to
+    // mods-config/floating-gif.json applies without a reload. The mod never writes that folder
+    // except through save(), which mirrors the same values back, so the watcher settles at once.
+    cx.spawn(async (cx) => {
+      await loadConfig();
+      cx.notify();
+    });
+    cx.spawn(async (cx) => {
+      try {
+        for (;;) {
+          const changed = await watchFolder(`${appHome()}/mods-config`);
+          if (!changed.some((path) => /floating-gif\.json$/.test(String(path)))) continue;
+          await reloadConfig();
+          cx.notify();
+        }
+      } catch { /* watcher ends with the copy */ }
+    });
     cx.spawn(async (cx) => {
       for (;;) {
         const command = await nextCommand();
