@@ -8,3 +8,7 @@ gpui-kit.d.ts
 
 # Frames generated from the clips in custom-gif/.
 custom-gif/play-cache/
+
+# Python bytecode (a mod's, never this repo's).
+__pycache__/
+*.pyc
