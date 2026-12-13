@@ -1,15 +1,14 @@
 {
   "programs": {
     "pi": {
-      "name": "PiG",
-      "icon": "custom-icons/pig.svg",
-      "tint": true,
-      "match": ["pig"]
+      "name": "Pi",
+      "icon": "custom-icons/pi.svg",
+      "tint": false
     },
     "pig": {
       "name": "PiG",
-      "icon": "custom-icons/pig.svg",
-      "tint": true
+      "icon": "custom-icons/pig-pixel.svg",
+      "tint": false
     }
   }
 }

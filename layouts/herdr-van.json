@@ -14,9 +14,10 @@
           "id": "brand",
           "type": "block",
           "content": {
-            "mod": "herdr-van",
+            "mod": "shell",
             "props": {
-              "part": "brand"
+              "part": "brand",
+              "look": "plain"
             }
           },
           "size": {
@@ -32,9 +33,10 @@
               "id": "spaces",
               "type": "block",
               "content": {
-                "mod": "herdr-van",
+                "mod": "shell",
                 "props": {
-                  "part": "spaces"
+                  "part": "spaces",
+                  "look": "plain"
                 }
               },
               "size": {
@@ -46,9 +48,10 @@
               "id": "agents",
               "type": "block",
               "content": {
-                "mod": "herdr-van",
+                "mod": "shell",
                 "props": {
-                  "part": "agents"
+                  "part": "agents",
+                  "look": "plain"
                 }
               },
               "size": {
@@ -75,9 +78,10 @@
           "id": "sidebar-footer",
           "type": "block",
           "content": {
-            "mod": "herdr-van",
+            "mod": "shell",
             "props": {
-              "part": "footer"
+              "part": "footer",
+              "look": "plain"
             }
           },
           "size": {
@@ -99,7 +103,7 @@
           "id": "tabs",
           "type": "block",
           "content": {
-            "mod": "herdr-van",
+            "mod": "shell",
             "props": {
               "part": "tabs"
             }
@@ -121,9 +125,9 @@
                 "pane": {
                   "header": {
                     "content": {
-                      "mod": "herdr-van",
+                      "mod": "panehead",
                       "props": {
-                        "part": "pane"
+                        "look": "plain"
                       }
                     },
                     "reveal": "always",
