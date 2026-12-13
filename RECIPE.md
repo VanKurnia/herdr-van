@@ -28,7 +28,8 @@ Left to right. A transparent sidebar (268px) over the grid: a blue Lucide
 terminal glyph next to the word **Lucavien** (it flips to **Herdr** on hover), a
 search button and a collapse button, the spaces list with per-space color chips
 and git branch tails, the agents list with status dots (amber spinner while working, a
-green dot when done, red when blocked), and a 40px footer with a settings gear and, at
+green dot when done, red when blocked), a now-playing row with the cover art and
+the track, and a 40px footer with the now-playing and GIF buttons, a settings gear and, at
 its right end, the herdr-tui `⌥ Prefix` badge — there only while Ctrl+B waits. Nothing
 else — no Files or Changes panel, no buttons for them in the tab bar, no bottom
 status bar.
@@ -106,18 +107,22 @@ Plus `titlebar: "none"`, `traffic_lights: [12, 16]`, a 1px `border` divider.
 The tree:
 
 - `sidebar` (column, 268px, `background: #16161e00`, not resizable)
-  - `brand` (block, 46px, `window_drag`) → `herdr-van`, `props: { part: "brand" }`
+  - `brand` (block, 46px, `window_drag`) → `shell`, `props: { part: "brand", look: "plain" }`
   - `sidebar-lists` (column)
-    - `spaces` (block, weight 1, min 90) → `herdr-van`, `props: { part: "spaces" }`
-    - `agents` (block, weight 1, min 90) → `herdr-van`, `props: { part: "agents" }`
-  - `sidebar-footer` (block, 40px) → `herdr-van`, `props: { part: "footer" }`
+    - `spaces` (block, weight 1, min 90) → `shell`, `props: { part: "spaces", look: "plain" }`
+    - `agents` (block, weight 1, min 90) → `shell`, `props: { part: "agents", look: "plain" }`
+  - `media` (block, 268px) → `media`, `props: { block: "media" }` — the now-playing row
+  - `sidebar-footer` (block, 40px) → `shell`, `props: { part: "footer", look: "plain" }`
 - `work` (column, not resizable)
-  - `tabs` (block, 42px, `window_drag`) → `herdr-van`, `props: { part: "tabs" }`
+  - `tabs` (block, 42px, `window_drag`) → `shell`, `props: { part: "tabs", look: "plain" }`
   - `work-body` (row, `padding: 0`)
     - `main` → `{ tab: "active", pane: {...} }` with `gap: 0`, `radius: 0`,
       `background: "#1a1b2600"`, 1px border, accent focus border, `lone: true`,
-      and a `pane` header — `{ "mod": "herdr-van", "props": { "part": "pane" } }`,
-      30px, top, `reveal: "always"`
+      and a 30px top header — `{ "mod": "panehead", "props": { "look": "plain" } }`,
+      `reveal: "always"`
+
+The root also carries two `floating` blocks, both on the bottom edge: `gif`
+(`floating-gif`, `align: start`) and `pywal` (`herdr-media-pywal`, `align: end`).
 
 The `panel` (files/changes) and `status` nodes are gone. Nothing else was
 removed — panes still split, zoom and move exactly like `main`.
@@ -134,20 +139,23 @@ gradient `#000000` → `#1a1b26`, the WezTerm `grid-tile.png` lattice tiled at
 40px, and the top-third-transparent fade baked in. Herdr takes one background
 layer, so three WezTerm layers were flattened into one here.
 
-**One mod, eleven parts.** `mods/herdr-van/` is the whole window chrome: the
+**One mod, nine parts.** `mods/shell/` is the whole window chrome: the
 layout puts a copy of it in each block and names the part with
-`props: { part: … }`, and `main.js` starts only that part — so the spaces' git
+`props: { part: … }`, `look` names the style it draws (`plain` here; `paper` is
+the other), and `main.js` starts only that part — so the spaces' git
 polling, the agents' timer and the brand's config watch each run once, never
 once per block.
 
 | part | block | built from |
 | --- | --- | --- |
 | `tabs` | `tabs` | shipped `tabs` minus the pill ✕, `+` moved inside the tab scroll row, min/max window buttons removed (close kept, and Windows keeps its own ✕ glyph) |
-| `spaces` | `spaces` | shipped `spaces`, root `.bg(t.chrome)` removed |
+| `spaces` | `spaces` | shipped `spaces`, root `.bg(t.chrome)` removed; each space's runners are listed under it |
 | `agents` | `agents` | shipped `agents`, root `.bg(t.chrome)` removed (its own overlays open as `props: { menu: "sort" }`, `{ menu: "row", address }` and `{ menu: "name", address, name }`); pins come from the terminal (`terminal.pin`), not from the mod, and names it keeps live in shared state under `agents.names` |
 | `brand` | `brand` | shipped `workspace-chrome`'s brand row, reworked below |
-| `footer` | `sidebar-footer` | shipped `workspace-chrome`'s footer, cut to one gear, plus the herdr-tui `⌥ Prefix` badge it shows while a prefix waits |
-| `pane` | each pane's header | shipped `pane` header reworked below: icon, name, folder, status, split/zoom/close, and the Pi-Changes toggle on a pi pane |
+| `footer` | `sidebar-footer` | shipped `workspace-chrome`'s footer, cut to the now-playing toggle, the transport slot (elapsed time, or prev/play/next while hovered), the GIF chooser and one settings gear, plus the herdr-tui `⌥ Prefix` badge it shows while a prefix waits |
+| `jump` | none — the prefix's go-to popup, `props: { part: "jump" }` | every space and its tabs in document order, then the workspaces saved from closed spaces, in one list you filter by typing |
+| `runner` | none — a spaces row opens it (`props: { part: "runner", space }`, plus `id` to edit a record) | a long-running program a space owns: a headless core terminal shown as a row under that space, its record in shared `runner.procs` |
+| `spaceMenu` | none — a spaces row's right-click, `props: { part: "spaceMenu", space }`, a 224px popup | this mod's own items first (they open `runner`), then the shipped menu for everything else, so the app's own space items keep one implementation |
 | `icon` | none — opened by a spaces row as an overlay, `props: { part: "icon", space, record, name, icon, fill }` | its own list: `Default` plus every `.svg`/`.png` in `custom-icons/`, ↑↓/Enter/Esc, rows 34px, 24px art, list capped at 340px |
 
 `lib.js` holds what the sidebar parts share — `sidebar()`, the 160px rail test and
@@ -168,11 +176,13 @@ with them.
 
 The brand row carries the rework: Lucide `terminal.svg` in accent blue instead of
 the Herdr PNG, the Lucavien/Herdr hover swap, a search button and the collapse
-button. The footer is one 28px settings gear and the prefix badge; the shipped
+button. The footer is the now-playing toggle, the GIF chooser and a 28px settings
+gear, plus the prefix badge; the shipped
 "Add machine" row is dropped (settings → Machines still adds one).
 
-The pane header is its own part (`props: { part: "pane" }`), because the shipped
-header has no Pi-Changes toggle. Each row shows the program's icon, the agent's
+The pane header is a mod of its own, `mods/panehead/` (the layout passes
+`props: { look: "plain" }`), because the shipped header has no Pi-Changes
+toggle. Each row shows the program's icon, the agent's
 name or the terminal's title, the live folder, and the agent's status — a spinner
 while working, a "Needs you" pill when blocked, a dot when done. On a pi pane it
 also shows the Pi-Changes toggle, accented while the tab already has the panel;
@@ -228,15 +238,18 @@ circles and a centre dot, `stroke="currentColor"`, stroke-width 2), wired by
 `programs.json` under both `pi` and `pig` — the app reports the agent as `pig`,
 so the `pi` entry carries `"match": ["pig"]` — with `tint: true` so it draws
 as a one-colour glyph in the row's own text colour. The pane header's Pi
-Changes panel mark (`mods/herdr-van/pane.js`, `PANEL.icon`) uses the same file.
+Changes panel mark (`mods/panehead/`, `PANEL.icon` in its `links.js`) uses
+the same file.
 The official `pi.dev/logo-auto.svg` mark is kept as `custom-icons/pi.svg`; it
 is no longer wired to the agent, only pickable as a space icon.
 
-**Brand config** `herdr-van-config.json` at the Herdr home root:
-`{"brand": {"name": ""}}` means this computer's username, any string pins it.
-`custom-chrome` watches both the home folder and, if the file is a symlink, the
+**Brand config** `mods-config/shell.json` — the repo ships the empty template as
+`mods-config/shell.example.json`, and the older home-root `shell-config.json` is
+still read when that one is missing: `{"brand": {"name": ""}}` means this
+computer's username, any string pins it.
+The `brand` part watches the `mods-config/` folder and, if the file is a symlink, the
 folder it points at, so edits from either side apply without a restart. Your copy
-is yours: the repo ships only the empty template, and `tools/sync-from-live.ps1`
+is yours: the repo ships only the empty template, and the sync tool
 never copies it back.
 
 **Keys** — merge, never replace:
@@ -250,12 +263,13 @@ never copies it back.
 **Programs it runs:** `git` (`status`, `rev-parse`) per space — on that space's
 machine when it lives on another one — `whoami` once, and `hc` (`machine ls`,
 plus `keys ctrl+b` only when you press Ctrl+B twice). On Windows only, and only
-when a `herdr-van-config.json` exists, one `powershell` call resolves a symlinked
+when a `mods-config/shell.json` exists, one `powershell` call resolves a symlinked
 config so edits on either side reload (`fs/promises` can read files but cannot
 read a link). No network.
 
 **Keeping repo and machine in step** — the Herdr home is the source of truth:
-edit there, see it live, then run `pwsh -File tools/sync-from-live.ps1` and commit.
+edit there, see it live, then, from the `herdr-mods` checkout (which owns the tool),
+run `pwsh -File tools/sync-from-live.ps1 -Repo herdr-van` and commit here.
 It skips app-generated files (`jsconfig.json`, `gpui-kit.d.ts`, `*.error`) and
 the personal brand config.
 
@@ -285,7 +299,7 @@ hourglass) draws as an empty box.
   reaches them. `?` is this mod's toggle, so `app.help` is not on the prefix.
 - Rename and close space/tab open Herdr's own dialogs, because the app asks for
   the name itself. Dimmed rows close the card and post a toast.
-- One mod means one folder: saving any of the eleven part files reloads all eleven
+- One mod means one folder: saving any of the nine part files reloads all nine
   copies in place. A part that throws takes only its own block down.
 - Sizes assume a 1080p+ window; the 2560×1440 backdrop is `cover`-fit and holds
   up on HiDPI, and the 40px grid pitch survives any size by construction.
@@ -297,7 +311,7 @@ hourglass) draws as an empty box.
 - [ ] `layout.switch` to `herdr-van` shows the indigo window with the grid
       visible inside the terminal and behind the sidebar, brand top-left.
 - [ ] `herdr-app status` has no `*.error`, and `herdr-app check` passes for each
-      of the three mods.
+      of the seven mods.
 - [ ] Tab pills have no ✕, `+` follows the last tab, there are no Files/Changes
       buttons, and there is no bottom status bar.
 - [ ] A running Pi agent shows the three-color logo in the sidebar and its pill.

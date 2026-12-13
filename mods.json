@@ -3,7 +3,6 @@
   "repo": "https://github.com/VanKurnia/herdr-mods",
   "mods": [
     "shell",
-    "tabbar",
     "panehead",
     "media",
     "floating-gif",

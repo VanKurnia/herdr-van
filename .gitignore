@@ -16,3 +16,6 @@ custom-gif/play-cache/
 # Python bytecode (a mod's, never this repo's).
 __pycache__/
 *.pyc
+
+# Herdr's saved layout clicks: per-monitor pane sizes, hidden panels and theme picks.
+layouts/.state/

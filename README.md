@@ -80,11 +80,11 @@ the icons and the background silently go missing.
   and anything it can't resolve falls back to plain JetBrains Mono, which has no
   Nerd Font glyphs.
 - Roughly a 1080p window. The backdrop is 2560×1440 and cover-fits.
-- `python` on PATH for the now-playing row at the bottom of the sidebar, plus the
-two dependency groups in [media's README](https://github.com/VanKurnia/herdr-mods/blob/main/mods/media/README.md).
-They are installed into the Herdr home's shared `vendor/`, which is not
-committed (52 MB of it is numpy). Without them the row says
-`Media helper offline` and points at that README.
+- The `media` helper at `~/.config/herdr-app/data/media/bin/media-helper.exe` for the
+now-playing row at the bottom of the sidebar. It is a Rust binary built from
+[media's README](https://github.com/VanKurnia/herdr-mods/blob/main/mods/media/README.md)
+(`cargo build --release`, then the copy line); no `python` and no shared `vendor/`
+are needed. Without it the row says `Media helper offline` and points at that README.
 
 ## Keys
 
@@ -106,24 +106,24 @@ badge never appears without the mod that sets it.
 
 ## Make it yours
 
-The sidebar name is one string in `~/.config/herdr-app/mods-config/herdr-van.json`:
+The sidebar name is one string in `~/.config/herdr-app/mods-config/shell.json`:
 
 ```json
 { "brand": { "name": "Lucavien" } }
 ```
 
 That file is yours, not the repo's. This repo carries the template it is copied from —
-`mods-config/herdr-van.example.json`:
+`mods-config/shell.example.json`:
 
 ```sh
 mkdir -p ~/.config/herdr-app/mods-config
-cp mods-config/herdr-van.example.json ~/.config/herdr-app/mods-config/herdr-van.json
+cp mods-config/shell.example.json ~/.config/herdr-app/mods-config/shell.json
 ```
 
 Leave `name` empty to show your username instead. The template is generated from your live
-`mods-config/herdr-van.json` by the sync tool with the value reset, so edit the live file, not the
-template. An older copy at `~/.config/herdr-app/herdr-van-config.json` is still read if the new one is
-missing, so a config from before the move keeps working.
+`mods-config/shell.json` by the sync tool with the value reset, so edit the live file, not the
+template. A copy at the old spot still works: `~/.config/herdr-app/shell-config.json` is read
+when `mods-config/shell.json` is missing.
 
 Empty (`""`) shows your username instead. Hovering the name always shows
 "Herdr". Edits apply live.
@@ -143,6 +143,10 @@ The hook is tracked (unlike a file in `.git/hooks/`) so the rule is reviewable.
 It looks for the tool at `$HERDR_SYNC`, else at `../herdr-mods/tools/sync-from-live.ps1`
 (keep the two checkouts as siblings), and simply skips the sync when neither
 exists.
+
+`sync.json` is per machine — gitignored over in herdr-mods — and the tool falls
+back to the tracked `sync.example.json` when it is missing, saying so before it
+copies anything. A fresh clone syncs before anyone edits a path.
 
 The mods are that other repo, with the same flow. This repo no longer carries
 any mod code: `mods.json` is the dependency list.
@@ -164,23 +168,29 @@ in [herdr-mods](https://github.com/VanKurnia/herdr-mods) run:
 - `whoami` (once, for the default brand name) and one `powershell` call to see
   whether the config file is a symlink.
 - `hc` — `machine ls`, and `keys ctrl+b` only when you press Ctrl+B twice.
-- `python` — the hidden helper behind the now-playing row. It reads the Windows
-media session and the default output device's loopback, and writes only inside
-`~/.config/herdr-app/data/media`.
+- `media-helper.exe` — the hidden Rust helper behind the now-playing row, built
+from `mods/media/.rust/`. It reads the Windows media session and the default
+output device's loopback, and writes only inside `~/.config/herdr-app/data/media`.
+- `pywal.exe` — `herdr-media-pywal`'s cover-to-theme helper, also Rust. It writes
+`~/.pi/agent/themes/` and `~/.pig/agent/themes/`, and edits the two border colours
+in `~/.glzr/glazewm/config.yaml`, running `glazewm` to reload it; on a machine
+with no GlazeWM it writes nothing there and leaves the borders alone.
 
-No network, no `fetch`, nothing written outside `~/.config/herdr-app`.
+No network, no `fetch`. Those two theme files and GlazeWM's config are the only
+writes outside `~/.config/herdr-app`.
 
 ## Built from
 
 `layouts/herdr-van.json` is a clone of the shipped `main` layout. The code behind
 every part below lives in [herdr-mods](https://github.com/VanKurnia/herdr-mods);
-the `mods/...` paths are relative to that repo. `mods/herdr-van/`
+the `mods/...` paths are relative to that repo. `mods/shell/`
 is the window's chrome in one folder — tab bar, spaces list, agents list, brand
-row, footer, and a pane header that reworks the shipped one — each a part of the
-same mod, built from the shipped `spaces`, `agents`, `tabs`, `workspace-chrome`
-and `pane`. `mods/herdr-filechanges/` is the Pi-Changes panel that header opens,
-and `mods/herdr-tui-prefix/` the Ctrl+B prefix. `mods/media/` is the now-playing
-row: a panel, a python helper that talks to the Windows media session, and the
+row and footer — each a part of the same mod, built from the shipped `spaces`,
+`agents`, `tabs` and `workspace-chrome`. `mods/panehead/` is the pane header,
+which reworks the shipped `pane`; `mods/herdr-filechanges/` is the Pi-Changes
+panel that header opens, and `mods/herdr-tui-prefix/` the Ctrl+B prefix.
+`mods/media/` is the now-playing
+row: a panel, a Rust helper that talks to the Windows media session, and the
 launcher that starts it. `RECIPE.md` is the full build brief if you want to know
 exactly what changed and why.
 
