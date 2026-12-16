@@ -42,12 +42,10 @@ Top to bottom on the right. A 42px tab bar with no fill of its own, so the same
 paper grid shows through it: every tab reserves a 2px bottom edge, the active one
 underlined in the accent (`#7aa2f7`) and filled `#1f2335` — no side or top border on
 any tab — the others underlined in nothing and unfilled until
-the pointer is on them. No pill ✕, a `+` tucked right after the last tab, and
-minimize / maximize / close controls at the far right where the window has no
-system title bar — full bar height and square (42×42 at this bar height); the `+`
-appears only while the pointer is on the bar, while the window controls show
-whenever `window().buttons` is true. When tabs overflow, `‹ n` / `n ›` count
-buttons beside the strip open the hidden-tab list. Below
+the pointer is on them. No pill ✕, a `+` tucked right after the last tab, one
+window-close button at the far right — both full bar height and square (42×42 at
+this bar height), drawn only while the pointer is on the
+bar, and filled `#1f2335` only while hovered. Below
 it, one borderless terminal card with square corners, zero gap and zero outer
 padding: text in the terminal font chosen in Settings (JetBrainsMono Nerd Font Mono, 13px) sitting straight on the faint paper
 grid, which fades to solid indigo near the bottom edge. A 30px pane header is

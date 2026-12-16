@@ -29,10 +29,8 @@ backdrop — no boxes, no bottom bar, no clutter.
   `~/.config/herdr-app/custom-icons/`, picked from the row's hover button. The
   icon is kept with the space's workspace, so a closed and reopened space comes
   back wearing it, and `Default` in the picker puts the letter tile back.
-- **A tab bar with nothing extra.** Pills, a `+` right after the last tab, and
-  minimize/maximize/close controls at the far right where the window has no
-  system title bar. No pill ✕, no Files/Changes buttons, no status bar. When
-  tabs overflow, `‹ n`/`n ›` buttons open the hidden-tab list.
+- **A tab bar with nothing extra.** Pills, a `+` right after the last tab, one
+  window-close button. No pill ✕, no Files/Changes buttons, no status bar.
 - **The Pi logo.** Pi agents wear their real three-color logo instead of the
   plain glyph.
 - **What's playing.** The bottom of the sidebar shows the cover art, title and
