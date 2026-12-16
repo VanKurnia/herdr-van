@@ -29,8 +29,10 @@ backdrop — no boxes, no bottom bar, no clutter.
   `~/.config/herdr-app/custom-icons/`, picked from the row's hover button. The
   icon is kept with the space's workspace, so a closed and reopened space comes
   back wearing it, and `Default` in the picker puts the letter tile back.
-- **A tab bar with nothing extra.** Pills, a `+` right after the last tab, one
-  window-close button. No pill ✕, no Files/Changes buttons, no status bar.
+- **A tab bar with nothing extra.** Pills, a `+` right after the last tab, and
+  minimize/maximize/close controls at the far right where the window has no
+  system title bar. No pill ✕, no Files/Changes buttons, no status bar. When
+  tabs overflow, `‹ n`/`n ›` buttons open the hidden-tab list.
 - **The Pi logo.** Pi agents wear their real three-color logo instead of the
   plain glyph.
 - **What's playing.** The bottom of the sidebar shows the cover art, title and
@@ -65,7 +67,7 @@ into `~/.config/herdr-app`, merges the three key bindings, runs
    is needed for the full look; the `optional` note there says what each one
    buys, and the layout still renders without them.
 2. Look — copy `layouts/`, `themes/`, `backgrounds/`, `custom-icons/`,
-   `custom-gif/` and `programs.json` from this repo into `~/.config/herdr-app`.
+   `custom-gif/`, `preview.png` and `programs.json` from this repo into `~/.config/herdr-app`.
 
 Then add the [three keys](#keys) and run `layout.switch` to `herdr-van`.
 
@@ -74,7 +76,7 @@ the icons and the background silently go missing.
 
 ## Needs
 
-- The Herdr app (built against 0.1.10).
+- The Herdr app (built against 0.1.21).
 - `JetBrainsMono NFM` installed. In Settings → Look choose its typographic
   family, `JetBrainsMono Nerd Font Mono`, for Terminal font (size 13) and
   Interface font. Herdr resolves that name; anything it can't resolve falls
@@ -135,7 +137,7 @@ there and committing here is the flow. The sync tool is shared by every repo
 and lives in [herdr-mods](https://github.com/VanKurnia/herdr-mods): its
 `sync.json` lists each repo and the paths it owns, and here the hook calls it
 with `-Repo herdr-van`, which then stages **only** `layouts/`, `themes/`,
-`backgrounds/`, `custom-icons/`, `custom-gif/` and `programs.json`. Nothing
+`backgrounds/`, `custom-icons/`, `custom-gif/`, `preview.png` and `programs.json`. Nothing
 else is staged, so a stray file shows up in `git status` instead of riding
 along unread; commit it yourself if it belongs.
 
