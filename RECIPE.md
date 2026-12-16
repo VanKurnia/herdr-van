@@ -47,7 +47,7 @@ window-close button at the far right — both full bar height and square (42×42
 this bar height), drawn only while the pointer is on the
 bar, and filled `#1f2335` only while hovered. Below
 it, one borderless terminal card with square corners, zero gap and zero outer
-padding: text in JetBrainsMono Nerd Font Mono (13px) sitting straight on the faint paper
+padding: text in the terminal font chosen in Settings (JetBrainsMono Nerd Font Mono, 13px) sitting straight on the faint paper
 grid, which fades to solid indigo near the bottom edge. A 30px pane header is
 always visible, showing the program, the folder, and a spinner while an agent
 works.
@@ -96,11 +96,12 @@ works.
 name is the layout name, so it must be `herdr-van.json`. Root look only:
 
 ```json
-{ "theme": "tokyo-night", "font": "JetBrainsMono Nerd Font Mono", "font_size": 13,
-  "ui_font": "JetBrainsMono Nerd Font Mono", "terminal_opacity": 0,
+{ "theme": "tokyo-night", "terminal_opacity": 0,
   "terminal_padding": [5, 2],
   "background": { "image": "backgrounds/tokyo-grid.png", "fit": "cover" } }
 ```
+
+Fonts are not part of the layout; they come from the person's settings.json (Settings → Look). The original look uses JetBrainsMono Nerd Font Mono for both Terminal font (13) and Interface font.
 
 Plus `titlebar: "none"`, `traffic_lights: [12, 16]`, a 1px `border` divider.
 
@@ -275,11 +276,10 @@ the personal brand config.
 
 ## Watch out
 
-Font names: the file's legacy family (`JetBrainsMono NFM`) and its typographic
-family (`JetBrainsMono Nerd Font Mono`) differ. Herdr resolves the typographic
-one; the legacy name is silently ignored and the terminal falls back to plain
-JetBrains Mono — identical-looking text, but every Nerd Font icon (branch, play,
-hourglass) draws as an empty box.
+Font names in Settings → Look: the installed file's legacy family (`JetBrainsMono NFM`) and its
+typographic family (`JetBrainsMono Nerd Font Mono`) differ. Herdr resolves the typographic one;
+the legacy name is silently ignored and the terminal falls back to plain JetBrains Mono —
+identical-looking text, but every Nerd Font icon (branch, play, hourglass) draws as an empty box.
 
 - `terminal_opacity: 0` puts terminal text straight on the image. On a brighter
   grid, raise it to 0.7–0.85.

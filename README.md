@@ -75,10 +75,10 @@ the icons and the background silently go missing.
 ## Needs
 
 - The Herdr app (built against 0.1.10).
-- `JetBrainsMono NFM` installed, for the UI font, and named by its typographic
-  family (`JetBrainsMono Nerd Font Mono`) in the layout: Herdr resolves that name,
-  and anything it can't resolve falls back to plain JetBrains Mono, which has no
-  Nerd Font glyphs.
+- `JetBrainsMono NFM` installed. In Settings → Look choose its typographic
+  family, `JetBrainsMono Nerd Font Mono`, for Terminal font (size 13) and
+  Interface font. Herdr resolves that name; anything it can't resolve falls
+  back to plain JetBrains Mono, which has no Nerd Font glyphs.
 - Roughly a 1080p window. The backdrop is 2560×1440 and cover-fits.
 - The `media` helper at `~/.config/herdr-app/data/media/bin/media-helper.exe` for the
 now-playing row at the bottom of the sidebar. It is a Rust binary built from
