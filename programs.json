@@ -7,8 +7,8 @@
     },
     "pig": {
       "name": "PiG",
-      "icon": "custom-icons/pig-pixel.svg",
-      "tint": false
+      "icon": "custom-icons/pig-target.svg",
+      "tint": true
     }
   }
 }
