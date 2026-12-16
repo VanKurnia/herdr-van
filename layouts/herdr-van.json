@@ -4,6 +4,55 @@
     "name": "main",
     "version": "0.1.8"
   },
+  "options": {
+    "pane_gaps": {
+      "kind": "choice",
+      "label": "Pane gaps",
+      "description": "Space between split panes.",
+      "default": "off",
+      "choices": [
+        { "value": "off", "label": "Off" },
+        { "value": "4", "label": "4" },
+        { "value": "8", "label": "8" },
+        { "value": "12", "label": "12" }
+      ],
+      "set": {
+        "4": { "main": { "content": { "pane": { "gap": 4 } } } },
+        "8": { "main": { "content": { "pane": { "gap": 8 } } } },
+        "12": { "main": { "content": { "pane": { "gap": 12 } } } }
+      }
+    },
+    "sidebar_button": {
+      "kind": "choice",
+      "label": "Sidebar button",
+      "description": "What clicking the sidebar button does.",
+      "default": "rail",
+      "choices": [
+        { "value": "rail", "label": "Fold to rail" },
+        { "value": "hide", "label": "Hide" }
+      ]
+    },
+    "space_marks": {
+      "kind": "choice",
+      "label": "Space marks",
+      "description": "How spaces are marked in the sidebar.",
+      "default": "letter",
+      "choices": [
+        { "value": "color", "label": "Color" },
+        { "value": "letter", "label": "Letter" }
+      ]
+    },
+    "helpers": {
+      "kind": "choice",
+      "label": "Helpers",
+      "description": "How an agent's helpers start in the agents list. Your own folds are kept.",
+      "default": "show",
+      "choices": [
+        { "value": "show", "label": "Show" },
+        { "value": "folded", "label": "Folded" }
+      ]
+    }
+  },
   "type": "row",
   "children": [
     {
